@@ -1,9 +1,64 @@
 <!doctype html>
-<html xmlns:th="http://www.thymeleaf.org" lang="en">
-  <body>
-    <section th:fragment="overview" class="module">
-      <h2 class="caption">Admin Home Extension</h2>
-      <p class="px-4 py-3 text-[13px] text-dj-quiet" th:text="${adminWelcomeMessage}">Custom index content rendered before entities</p>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Example custom index content: a Brightcart store overview, configured via spring.data.admin.ui.index-fragments -->
+<div th:fragment="overview" class="space-y-6">
+  <section class="module">
+    <h2 class="caption">Store overview</h2>
+    <dl class="grid grid-cols-2 divide-dj-hairline sm:grid-cols-4 sm:divide-x">
+      <div class="px-4 py-3">
+        <dt class="text-[12px] text-dj-quiet">Revenue</dt>
+        <dd class="text-xl font-semibold tabular-nums text-dj-fg" th:text="${'$' + #numbers.formatDecimal(storeStats.revenue, 1, 'COMMA', 2, 'POINT')}">$0.00</dd>
+        <dd class="text-[12px] text-dj-quiet">excluding cancelled orders</dd>
+      </div>
+      <div class="px-4 py-3">
+        <dt class="text-[12px] text-dj-quiet">Orders</dt>
+        <dd class="text-xl font-semibold tabular-nums text-dj-fg" th:text="${storeStats.orders}">0</dd>
+      </div>
+      <div class="px-4 py-3">
+        <dt class="text-[12px] text-dj-quiet">Paid, waiting to ship</dt>
+        <dd class="text-xl font-semibold tabular-nums text-dj-fg" th:text="${storeStats.toShip}">0</dd>
+      </div>
+      <div class="px-4 py-3">
+        <dt class="text-[12px] text-dj-quiet">Customers</dt>
+        <dd class="text-xl font-semibold tabular-nums text-dj-fg" th:text="${storeStats.customers}">0</dd>
+      </div>
+    </dl>
+  </section>
+
+  <div class="space-y-6">
+    <section class="module">
+      <h2 class="caption">Recent orders</h2>
+      <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th class="th">Order</th><th class="th">Customer</th><th class="th">Status</th><th class="th">Placed</th></tr></thead>
+        <tbody class="tbody">
+          <tr th:each="order : ${recentOrders}" class="hover:bg-dj-tint">
+            <td class="td whitespace-nowrap"><a class="link font-semibold" th:href="@{/admin/order/{id}(id=${order.id})}" th:text="${order.orderNumber}">ORD</a></td>
+            <td class="td" th:text="${order.customer}">Customer</td>
+            <td class="td"><span th:class="${order.status.name() == 'CANCELLED' ? 'badge-no' : (order.status.name() == 'PAID' ? 'badge-warn' : 'badge-yes')}" th:text="${#strings.capitalize(#strings.toLowerCase(order.status.name()))}">Paid</span></td>
+            <td class="td whitespace-nowrap tabular-nums text-dj-quiet" th:text="${#temporals.format(order.createdAt, 'MMM d, HH:mm')}">Jan 1</td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
     </section>
-  </body>
+
+    <section class="module">
+      <h2 class="caption">Running low on stock</h2>
+      <table class="table" th:if="${!lowStockProducts.isEmpty()}">
+        <thead><tr><th class="th">Product</th><th class="th">SKU</th><th class="th text-right">In stock</th></tr></thead>
+        <tbody class="tbody">
+          <tr th:each="product : ${lowStockProducts}" class="hover:bg-dj-tint">
+            <td class="td"><a class="link font-semibold" th:href="@{/admin/product/{id}(id=${product.id})}" th:text="${product.name}">Product</a></td>
+            <td class="td text-dj-quiet" th:text="${product.sku}">SKU</td>
+            <td class="td text-right tabular-nums"><span th:class="${product.stockQuantity < 10 ? 'badge-warn' : 'badge-neutral'}" th:text="${product.stockQuantity}">0</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p th:if="${lowStockProducts.isEmpty()}" class="px-4 py-3 text-[13px] text-dj-quiet">Every active product has 20 or more in stock.</p>
+    </section>
+  </div>
+</div>
+</body>
 </html>

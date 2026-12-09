@@ -33,6 +33,17 @@ class AdminEditFlowTest(
     }
 
     @Test
+    fun `detail page fills datetime inputs even when seconds are zero`() {
+        // review 1 was created at 2026-02-02 10:12:00; LocalDateTime.toString() omits ":00"
+        mockMvc
+            .get("/admin/review/1")
+            .andExpect {
+                status { isOk() }
+                content { string(Matchers.containsString("value=\"2026-02-02T10:12\"")) }
+            }
+    }
+
+    @Test
     fun `create page renders shared form with create action and hidden generated id`() {
         mockMvc
             .get("/admin/customer/new")

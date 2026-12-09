@@ -64,6 +64,7 @@ class AdminEntityController(
 
     private fun addCommonUiContext(model: Model) {
         model.addAttribute("title", props.ui.title)
+        model.addAttribute("logoUrl", props.ui.logoUrl)
         model.addAttribute("basePath", props.basePath)
         model.addAttribute("entities", registry.all())
         model.addAttribute("labels", AdminLabels)
@@ -679,11 +680,12 @@ class AdminEntityController(
         attr: Attribute<*, *>,
         value: Any?,
     ): String? =
+        // Date-times use INPUT_DATE_TIME: datetime-local needs exactly yyyy-MM-ddTHH:mm, and toString() drops ":00"
         when (value) {
             null -> null
             is LocalDate -> value.toString()
-            is LocalDateTime -> value.toString().substringBeforeLast(":")
-            is OffsetDateTime -> value.toLocalDateTime().toString().substringBeforeLast(":")
+            is LocalDateTime -> value.format(INPUT_DATE_TIME)
+            is OffsetDateTime -> value.format(INPUT_DATE_TIME)
             is Boolean -> value.toString()
             else -> if (isAssociation(attr)) null else value.toString()
         }
@@ -895,5 +897,6 @@ class AdminEntityController(
 
     private companion object {
         val CELL_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        val INPUT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
     }
 }

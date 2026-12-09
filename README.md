@@ -48,6 +48,7 @@ The library is enabled by default. You can control the base path, UI title, and 
 spring.data.admin.enabled=true
 spring.data.admin.base-path=/admin
 spring.data.admin.ui.title=My Admin
+spring.data.admin.ui.logo-url=/my-logo.svg
 spring.data.admin.ui.index-fragments.before-entities[0]=admin/my-panel :: content
 spring.data.admin.pagination.default-size=25
 spring.data.admin.pagination.max-size=200
@@ -62,6 +63,7 @@ spring:
       base-path: /admin
       ui:
         title: My Admin
+        logo-url: /my-logo.svg # optional, shown in the header and as the favicon
         index-fragments:
           before-entities:
             - admin/my-panel :: content

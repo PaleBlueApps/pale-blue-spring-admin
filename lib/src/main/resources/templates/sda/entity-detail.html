@@ -32,14 +32,17 @@
           <div class="divide-y divide-dj-hairline">
             <div
               th:each="field : ${editFields}"
-              class="grid gap-1.5 px-4 py-2.5 sm:grid-cols-[170px_1fr] sm:items-baseline sm:gap-4"
+              class="grid gap-1.5 px-4 py-2.5 sm:grid-cols-[170px_1fr] sm:items-start sm:gap-4"
             >
-              <label
-                class="pt-1 text-[13px]"
-                th:classappend="${field['required'] == true} ? 'font-semibold text-dj-fg' : 'text-dj-quiet'"
-                th:text="${field['label'] + ':'}"
-              >
-                Field:
+              <!-- The * is visual only; the input's required attribute tells assistive tech -->
+              <label class="text-[13px] font-medium text-dj-fg sm:pt-[7px]">
+                <span th:text="${field['label']}">Field</span><span
+                  th:if="${field['required'] == true}"
+                  class="ml-0.5 text-dj-delete"
+                  aria-hidden="true"
+                  title="Required"
+                  >*</span
+                >
               </label>
               <div class="max-w-xl">
                 <input
@@ -179,6 +182,23 @@
       </section>
     <script>
       (function () {
+        // Unsaved changes: ask before any navigation (links, back, reload, closing the tab).
+        // Comparing against the initial snapshot means undoing an edit clears the warning.
+        const form = document.getElementById("entity-edit-form");
+        if (form) {
+          const snapshot = () => new URLSearchParams(new FormData(form)).toString();
+          const initial = snapshot();
+          let submitting = false;
+          form.addEventListener("submit", function () {
+            submitting = true;
+          });
+          window.addEventListener("beforeunload", function (e) {
+            if (submitting || snapshot() === initial) return;
+            e.preventDefault();
+            e.returnValue = "";
+          });
+        }
+
         document.addEventListener(
           "click",
           function (e) {

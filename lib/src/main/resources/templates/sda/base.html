@@ -8,6 +8,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title th:text="${title} ?: 'Admin'">Admin</title>
+    <link th:if="${logoUrl != null}" rel="icon" th:href="${logoUrl}" />
     <!-- Apply the saved (or OS) theme before first paint to avoid a light flash -->
     <script>
       (function () {
@@ -25,8 +26,6 @@
     <!-- Colour tokens. Amber is reserved for "where you are / what's selected"; teal is for anything you can act on. -->
     <style>
       :root {
-        --header-bg: #0e3b43;
-        --header-fg: #e6f1ef;
         --accent: #f2b84b;
         --primary: #0f766e;
         --primary-hover: #0b5f58;
@@ -52,23 +51,21 @@
         color-scheme: light;
       }
       html.dark {
-        --header-bg: #0a2a30;
-        --header-fg: #d5e6e2;
         --primary: #14958a;
         --primary-hover: #1aa99d;
         --link: #4fd1c1;
         --link-hover: #8ae6db;
-        --body-fg: #e4ebe9;
-        --body-bg: #0c1413;
-        --surface: #121c1a;
-        --tint: #16221f;
-        --quiet: #93a39f;
-        --hairline: #22302d;
-        --border: #34443f;
-        --plain: #1f2c29;
-        --plain-hover: #2a3935;
+        --body-fg: #e6e6e8;
+        --body-bg: #0e0e10;
+        --surface: #17171a;
+        --tint: #1f1f23;
+        --quiet: #9b9ba1;
+        --hairline: #26262b;
+        --border: #3a3a40;
+        --plain: #242428;
+        --plain-hover: #2f2f34;
         --selected-row: #33290f;
-        --sorted: #1d2622;
+        --sorted: #202024;
         --delete: #e05656;
         --delete-hover: #ea6b6b;
         --success-bg: #10291d;
@@ -89,8 +86,6 @@
             },
             colors: {
               dj: {
-                header: v("header-bg"),
-                "header-fg": v("header-fg"),
                 accent: v("accent"),
                 primary: v("primary"),
                 "primary-hover": v("primary-hover"),
@@ -139,6 +134,15 @@
         .btn-ghost { @apply btn bg-transparent text-dj-link hover:text-dj-link-hover hover:underline; }
         .object-tool { @apply btn bg-dj-primary text-dj-primary-fg hover:bg-dj-primary-hover; }
         .input { @apply rounded-[7px] border border-dj-border bg-dj-surface px-2.5 py-1.5 text-[13px] text-dj-fg placeholder:text-dj-quiet focus:border-dj-primary focus:outline-none focus:ring-2 focus:ring-[#0f766e33] [&[readonly]]:border-dj-hairline [&[readonly]]:bg-dj-tint [&[readonly]]:text-dj-quiet disabled:bg-dj-tint disabled:text-dj-quiet; }
+        /* Own chevron so the arrow gets the same right-hand padding as the text; mid grey reads in both themes */
+        select.input {
+          appearance: none;
+          padding-right: 2rem;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237a8783' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 0.625rem center;
+          background-size: 14px;
+        }
         .checkbox { @apply h-3.5 w-3.5 cursor-pointer accent-[#0f766e]; }
         .link { @apply text-dj-link hover:text-dj-link-hover hover:underline underline-offset-2; }
         .muted { @apply text-dj-quiet; }
@@ -160,8 +164,8 @@
         .badge-warn { @apply badge bg-dj-selected-row text-[#8a5a00] dark:text-[#f2c66d]; }
         .alert-success { @apply rounded-[7px] border-l-4 border-dj-success-line bg-dj-success py-2.5 pl-3 pr-4 text-[13px] text-dj-fg; }
         .alert-error { @apply rounded-[7px] border-l-4 border-dj-delete bg-dj-error-bg py-2.5 pl-3 pr-4 text-[13px] text-dj-fg; }
-        .nav-row { @apply relative flex items-center justify-between gap-2 px-4 py-2 text-[13px]; }
-        .nav-row-active { @apply bg-dj-selected-row before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-dj-accent; }
+        .nav-row { @apply relative flex items-center justify-between gap-2 px-4 py-2 text-[13px] hover:bg-dj-tint; }
+        .nav-row-active { @apply bg-dj-selected-row hover:bg-dj-selected-row before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-dj-accent; }
         .nav-item { @apply block truncate px-4 py-2 text-[13px] text-dj-fg hover:bg-dj-tint; }
         .nav-item-active { @apply bg-dj-selected-row font-semibold; }
         .add-link { @apply whitespace-nowrap text-[12px] font-medium text-dj-link hover:text-dj-link-hover hover:underline underline-offset-2; }
@@ -172,16 +176,17 @@
     class="page-bg flex h-screen flex-col overflow-hidden text-[14px] text-dj-fg antialiased [font-feature-settings:'ss01']"
     th:with="activeEntity=${parentDescriptor != null ? parentDescriptor.entityName : (descriptor != null ? descriptor.entityName : null)}"
   >
-    <header class="z-30 shrink-0 bg-dj-header text-dj-header-fg">
+    <header class="z-30 shrink-0 bg-dj-surface text-dj-fg">
       <div class="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
-        <a class="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold tracking-tight text-white" th:href="${basePath}">
-          <span class="h-3.5 w-3.5 shrink-0 rounded-[4px] bg-dj-accent" aria-hidden="true"></span>
+        <a class="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold tracking-tight text-dj-fg" th:href="${basePath}">
+          <img th:if="${logoUrl != null}" th:src="${logoUrl}" alt="" class="h-7 w-7 shrink-0 rounded-[6px]" />
+          <span th:if="${logoUrl == null}" class="h-3.5 w-3.5 shrink-0 rounded-[4px] bg-dj-accent" aria-hidden="true"></span>
           <span class="truncate" th:text="${title} ?: 'Admin'">Admin</span>
         </a>
         <div class="flex items-center gap-1 text-[13px]">
           <!-- Entity menu for screens without the sidebar -->
           <details class="relative md:hidden">
-            <summary class="cursor-pointer list-none rounded-[7px] px-2.5 py-1.5 font-medium text-white/90 hover:bg-white/10">
+            <summary class="cursor-pointer list-none rounded-[7px] px-2.5 py-1.5 font-medium text-dj-quiet hover:bg-dj-tint hover:text-dj-fg">
               Entities ▾
             </summary>
             <nav class="module absolute right-0 z-40 mt-2 max-h-[70vh] w-60 overflow-y-auto border-dj-border py-1 shadow-lg">
@@ -198,7 +203,7 @@
           <button
             id="theme-toggle"
             type="button"
-            class="rounded-[7px] p-1.5 text-white/90 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-dj-accent"
+            class="rounded-[7px] p-1.5 text-dj-quiet hover:bg-dj-tint hover:text-dj-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-dj-primary"
             title="Toggle theme"
             aria-label="Toggle theme"
           >
@@ -216,7 +221,9 @@
     <div class="shrink-0 border-b border-dj-hairline bg-dj-surface px-4 py-2.5 sm:px-6" th:insert="${crumbs}"></div>
 
     <div class="flex min-h-0 flex-1">
-      <aside class="hidden w-60 shrink-0 overflow-y-auto border-r border-dj-hairline bg-dj-surface md:block">
+      <aside class="hidden w-60 shrink-0 overflow-hidden border-r border-dj-hairline bg-dj-surface md:flex md:flex-col">
+        <!-- Only the entity list scrolls; the credit stays pinned to the bottom -->
+        <div class="min-h-0 flex-1 overflow-y-auto">
         <p class="px-4 pb-1.5 pt-4 text-[12px] font-medium text-dj-quiet">Entities</p>
         <nav>
           <div
@@ -226,20 +233,24 @@
           >
             <a
               th:href="${basePath + '/' + e.entityName}"
-              class="truncate text-dj-fg hover:text-dj-link hover:underline underline-offset-2"
+              class="truncate text-dj-fg after:absolute after:inset-0 after:content-[''] hover:text-dj-link focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-dj-primary"
               th:classappend="${e.entityName == activeEntity} ? 'font-semibold'"
               th:text="${e.displayName}"
               >Entity</a
             >
-            <a th:href="${basePath + '/' + e.entityName + '/new'}" class="add-link" th:title="${'Add ' + e.displayName}">+ Add</a>
+            <a th:href="${basePath + '/' + e.entityName + '/new'}" class="add-link relative z-10" th:title="${'Add ' + e.displayName}">+ Add</a>
           </div>
         </nav>
+        </div>
+        <div class="shrink-0 border-t border-dj-hairline" th:insert="~{sda/fragments :: credit}"></div>
       </aside>
 
-      <main class="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-8">
+      <main class="flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4 sm:px-8">
         <div th:if="${message}" class="alert-success mt-5" role="status" th:text="${message}"></div>
         <div th:if="${error}" class="alert-error mt-5" role="alert" th:text="${error}"></div>
         <div th:insert="${content}"></div>
+        <!-- No sidebar on small screens, so the credit sits at the end of the page instead -->
+        <div class="mt-auto flex justify-center pt-6 md:hidden" th:insert="~{sda/fragments :: credit}"></div>
       </main>
     </div>
     <script>

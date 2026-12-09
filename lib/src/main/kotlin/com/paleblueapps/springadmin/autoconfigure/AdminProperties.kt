@@ -16,6 +16,8 @@ data class AdminProperties(
 
     data class Ui(
         val title: String = "Paleblue Spring Admin",
+        // Shown in the header (and used as the favicon); null keeps the default mark.
+        val logoUrl: String? = null,
         val indexFragments: IndexFragments = IndexFragments(),
     ) {
         data class IndexFragments(

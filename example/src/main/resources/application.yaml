@@ -18,7 +18,8 @@ spring:
       enabled: true
       base-path: /admin
       ui:
-        title: My Admin
+        title: Brightcart Admin
+        logo-url: /brightcart-logo.svg
         index-fragments:
           before-entities:
             - "admin/example-index-panels :: overview"
