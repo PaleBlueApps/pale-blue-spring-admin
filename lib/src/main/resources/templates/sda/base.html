@@ -2,70 +2,254 @@
 <html
   xmlns:th="http://www.thymeleaf.org"
   lang="en"
-  th:fragment="layout(content)"
+  th:fragment="layout(crumbs, content)"
 >
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title th:text="${title} ?: 'Admin'">Admin</title>
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Apply the saved (or OS) theme before first paint to avoid a light flash -->
+    <script>
+      (function () {
+        var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        try {
+          var saved = localStorage.getItem("sda-theme");
+          if (saved) dark = saved === "dark";
+        } catch (e) {}
+        document.documentElement.classList.toggle("dark", dark);
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- Colour tokens. Amber is reserved for "where you are / what's selected"; teal is for anything you can act on. -->
+    <style>
+      :root {
+        --header-bg: #0e3b43;
+        --header-fg: #e6f1ef;
+        --accent: #f2b84b;
+        --primary: #0f766e;
+        --primary-hover: #0b5f58;
+        --primary-fg: #fff;
+        --link: #0f766e;
+        --link-hover: #0b5f58;
+        --body-fg: #1c2422;
+        --body-bg: #f6f8f7;
+        --surface: #fff;
+        --tint: #eef4f2;
+        --quiet: #5f6b67;
+        --hairline: #e3e8e6;
+        --border: #cfd8d5;
+        --plain: #e8eeec;
+        --plain-hover: #dce5e2;
+        --selected-row: #fdf3dc;
+        --sorted: #f3efe4;
+        --delete: #d14343;
+        --delete-hover: #b83636;
+        --success-bg: #e7f6ee;
+        --success-line: #2f9e6a;
+        --error-bg: #fdecec;
+        color-scheme: light;
+      }
+      html.dark {
+        --header-bg: #0a2a30;
+        --header-fg: #d5e6e2;
+        --primary: #14958a;
+        --primary-hover: #1aa99d;
+        --link: #4fd1c1;
+        --link-hover: #8ae6db;
+        --body-fg: #e4ebe9;
+        --body-bg: #0c1413;
+        --surface: #121c1a;
+        --tint: #16221f;
+        --quiet: #93a39f;
+        --hairline: #22302d;
+        --border: #34443f;
+        --plain: #1f2c29;
+        --plain-hover: #2a3935;
+        --selected-row: #33290f;
+        --sorted: #1d2622;
+        --delete: #e05656;
+        --delete-hover: #ea6b6b;
+        --success-bg: #10291d;
+        --success-line: #3fbf83;
+        --error-bg: #2e1414;
+        color-scheme: dark;
+      }
+    </style>
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <script>
+      const v = (name) => "var(--" + name + ")";
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Geist"', "system-ui", "-apple-system", '"Segoe UI"', "sans-serif"],
+            },
+            colors: {
+              dj: {
+                header: v("header-bg"),
+                "header-fg": v("header-fg"),
+                accent: v("accent"),
+                primary: v("primary"),
+                "primary-hover": v("primary-hover"),
+                "primary-fg": v("primary-fg"),
+                link: v("link"),
+                "link-hover": v("link-hover"),
+                fg: v("body-fg"),
+                bg: v("body-bg"),
+                surface: v("surface"),
+                tint: v("tint"),
+                quiet: v("quiet"),
+                hairline: v("hairline"),
+                border: v("border"),
+                plain: v("plain"),
+                "plain-hover": v("plain-hover"),
+                "selected-row": v("selected-row"),
+                sorted: v("sorted"),
+                delete: v("delete"),
+                "delete-hover": v("delete-hover"),
+                success: v("success-bg"),
+                "success-line": v("success-line"),
+                "error-bg": v("error-bg"),
+              },
+            },
+          },
+        },
+      };
+    </script>
+    <!-- Shared components: every template uses these, so the look (and dark mode) lives here -->
+    <style type="text/tailwindcss">
+      @layer components {
+        .page-bg { @apply bg-dj-bg; }
+        /* A "module": bordered panel with a tinted caption row */
+        .module { @apply overflow-hidden rounded-[10px] border border-dj-hairline bg-dj-surface; }
+        .caption { @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-dj-hairline bg-dj-tint px-4 py-2.5 text-[13px] font-semibold text-dj-fg; }
+        .caption a { @apply font-medium text-dj-link hover:text-dj-link-hover hover:underline underline-offset-2; }
+        .card { @apply module; }
+        .card-header { @apply flex flex-wrap items-center justify-between gap-3 border-b border-dj-hairline px-4 py-2.5; }
+        .card-footer { @apply flex flex-wrap items-center gap-3 border-t border-dj-hairline bg-dj-tint px-4 py-3; }
+        .submit-row { @apply flex flex-wrap items-center gap-3 rounded-[10px] border border-dj-hairline bg-dj-surface px-4 py-3; }
+        .btn { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] border-0 px-3.5 py-2 text-[13px] font-medium leading-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-dj-primary focus-visible:ring-offset-2 focus-visible:ring-offset-dj-surface disabled:cursor-not-allowed disabled:opacity-50; }
+        .btn-primary { @apply btn bg-dj-primary text-dj-primary-fg hover:bg-dj-primary-hover; }
+        .btn-secondary { @apply btn bg-dj-primary text-dj-primary-fg hover:bg-dj-primary-hover; }
+        .btn-plain { @apply btn bg-dj-plain text-dj-fg hover:bg-dj-plain-hover; }
+        .btn-danger { @apply btn bg-dj-delete text-white hover:bg-dj-delete-hover; }
+        .btn-ghost { @apply btn bg-transparent text-dj-link hover:text-dj-link-hover hover:underline; }
+        .object-tool { @apply btn bg-dj-primary text-dj-primary-fg hover:bg-dj-primary-hover; }
+        .input { @apply rounded-[7px] border border-dj-border bg-dj-surface px-2.5 py-1.5 text-[13px] text-dj-fg placeholder:text-dj-quiet focus:border-dj-primary focus:outline-none focus:ring-2 focus:ring-[#0f766e33] [&[readonly]]:border-dj-hairline [&[readonly]]:bg-dj-tint [&[readonly]]:text-dj-quiet disabled:bg-dj-tint disabled:text-dj-quiet; }
+        .checkbox { @apply h-3.5 w-3.5 cursor-pointer accent-[#0f766e]; }
+        .link { @apply text-dj-link hover:text-dj-link-hover hover:underline underline-offset-2; }
+        .muted { @apply text-dj-quiet; }
+        .crumbs { @apply flex flex-wrap items-center gap-x-2 text-[13px] text-dj-fg; }
+        .crumbs a { @apply text-dj-quiet hover:text-dj-link hover:underline underline-offset-2; }
+        .crumbs-sep { @apply select-none text-dj-border; }
+        .page-title { @apply text-[22px] font-semibold tracking-tight text-dj-fg; }
+        .table { @apply min-w-full border-collapse text-[13px] tabular-nums; }
+        .thead { @apply border-b border-dj-hairline bg-dj-surface; }
+        .tbody { @apply divide-y divide-dj-hairline; }
+        .th { @apply whitespace-nowrap px-4 py-2.5 text-left text-[12px] font-medium text-dj-quiet; }
+        .th-sorted { @apply bg-dj-sorted text-dj-fg; }
+        .td { @apply px-4 py-2.5 align-top text-dj-fg; }
+        .row { @apply cursor-pointer transition-colors hover:bg-dj-tint focus:outline-none focus-visible:bg-dj-tint has-[:checked]:bg-dj-selected-row; }
+        .badge { @apply inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium leading-none; }
+        .badge-yes { @apply badge bg-[#e3f5ec] text-[#1d7a4f] dark:bg-[#123425] dark:text-[#7fdcaa]; }
+        .badge-no { @apply badge bg-dj-plain text-dj-quiet; }
+        .badge-neutral { @apply badge bg-dj-plain text-dj-quiet; }
+        .badge-warn { @apply badge bg-dj-selected-row text-[#8a5a00] dark:text-[#f2c66d]; }
+        .alert-success { @apply rounded-[7px] border-l-4 border-dj-success-line bg-dj-success py-2.5 pl-3 pr-4 text-[13px] text-dj-fg; }
+        .alert-error { @apply rounded-[7px] border-l-4 border-dj-delete bg-dj-error-bg py-2.5 pl-3 pr-4 text-[13px] text-dj-fg; }
+        .nav-row { @apply relative flex items-center justify-between gap-2 px-4 py-2 text-[13px]; }
+        .nav-row-active { @apply bg-dj-selected-row before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-dj-accent; }
+        .nav-item { @apply block truncate px-4 py-2 text-[13px] text-dj-fg hover:bg-dj-tint; }
+        .nav-item-active { @apply bg-dj-selected-row font-semibold; }
+        .add-link { @apply whitespace-nowrap text-[12px] font-medium text-dj-link hover:text-dj-link-hover hover:underline underline-offset-2; }
+      }
+    </style>
   </head>
   <body
-    class="h-screen bg-gray-50 text-gray-900 overflow-x-hidden overflow-y-hidden"
+    class="page-bg flex h-screen flex-col overflow-hidden text-[14px] text-dj-fg antialiased [font-feature-settings:'ss01']"
+    th:with="activeEntity=${parentDescriptor != null ? parentDescriptor.entityName : (descriptor != null ? descriptor.entityName : null)}"
   >
-    <!-- Fixed Header -->
-    <header class="fixed top-0 left-0 right-0 z-30 bg-gray-800 text-white">
-      <div
-        class="mx-auto max-w-screen-2xl px-4 py-3 flex items-center justify-between"
-      >
-        <a class="flex items-center gap-2" th:href="${basePath}">
-          <span class="font-semibold" th:text="${title} ?: 'Admin'">Admin</span>
+    <header class="z-30 shrink-0 bg-dj-header text-dj-header-fg">
+      <div class="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
+        <a class="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold tracking-tight text-white" th:href="${basePath}">
+          <span class="h-3.5 w-3.5 shrink-0 rounded-[4px] bg-dj-accent" aria-hidden="true"></span>
+          <span class="truncate" th:text="${title} ?: 'Admin'">Admin</span>
         </a>
-        <div class="text-sm text-gray-300">Pale Blue Spring Admin</div>
-      </div>
-    </header>
-
-    <!-- App Shell: fixed sidebar + scrollable content -->
-    <div class="pt-[56px] h-full">
-      <div class="mx-auto max-w-screen-2xl px-4 h-full flex gap-6">
-        <!-- Fixed Sidebar (desktop) -->
-        <aside
-          class="w-64 shrink-0 hidden md:block sticky top-[56px] self-start h-[calc(100vh-56px)] overflow-y-auto"
-        >
-          <div class="bg-white rounded-lg shadow border border-gray-200">
-            <div class="px-4 py-3 border-b border-gray-200 font-semibold">
-              Entities
-            </div>
-            <nav class="p-2 space-y-1">
+        <div class="flex items-center gap-1 text-[13px]">
+          <!-- Entity menu for screens without the sidebar -->
+          <details class="relative md:hidden">
+            <summary class="cursor-pointer list-none rounded-[7px] px-2.5 py-1.5 font-medium text-white/90 hover:bg-white/10">
+              Entities ▾
+            </summary>
+            <nav class="module absolute right-0 z-40 mt-2 max-h-[70vh] w-60 overflow-y-auto border-dj-border py-1 shadow-lg">
               <a
                 th:each="e : ${entities}"
                 th:href="${basePath + '/' + e.entityName}"
-                class="block px-3 py-2 rounded hover:bg-gray-100 text-gray-700"
+                class="nav-item"
+                th:classappend="${e.entityName == activeEntity} ? 'nav-item-active'"
                 th:text="${e.displayName}"
                 >Entity</a
               >
             </nav>
-          </div>
-        </aside>
-
-        <!-- Main content: scrolls vertically; table area scrolls horizontally -->
-        <main
-          class="flex-1 h-[calc(100vh-56px)] flex flex-col overflow-x-hidden"
-        >
-          <div
-            th:if="${message}"
-            class="mb-4 rounded border border-green-200 bg-green-50 text-green-800 px-4 py-3"
-            th:text="${message}"
-          ></div>
-          <div
-            th:if="${error}"
-            class="mb-4 rounded border border-red-200 bg-red-50 text-red-800 px-4 py-3"
-            th:text="${error}"
-          ></div>
-          <div th:insert="${content}" class="flex-1"></div>
-        </main>
+          </details>
+          <button
+            id="theme-toggle"
+            type="button"
+            class="rounded-[7px] p-1.5 text-white/90 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-dj-accent"
+            title="Toggle theme"
+            aria-label="Toggle theme"
+          >
+            <svg class="h-5 w-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 15.002A9.72 9.72 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+            </svg>
+            <svg class="hidden h-5 w-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+            </svg>
+          </button>
+        </div>
       </div>
+    </header>
+
+    <div class="shrink-0 border-b border-dj-hairline bg-dj-surface px-4 py-2.5 sm:px-6" th:insert="${crumbs}"></div>
+
+    <div class="flex min-h-0 flex-1">
+      <aside class="hidden w-60 shrink-0 overflow-y-auto border-r border-dj-hairline bg-dj-surface md:block">
+        <p class="px-4 pb-1.5 pt-4 text-[12px] font-medium text-dj-quiet">Entities</p>
+        <nav>
+          <div
+            th:each="e : ${entities}"
+            class="nav-row"
+            th:classappend="${e.entityName == activeEntity} ? 'nav-row-active'"
+          >
+            <a
+              th:href="${basePath + '/' + e.entityName}"
+              class="truncate text-dj-fg hover:text-dj-link hover:underline underline-offset-2"
+              th:classappend="${e.entityName == activeEntity} ? 'font-semibold'"
+              th:text="${e.displayName}"
+              >Entity</a
+            >
+            <a th:href="${basePath + '/' + e.entityName + '/new'}" class="add-link" th:title="${'Add ' + e.displayName}">+ Add</a>
+          </div>
+        </nav>
+      </aside>
+
+      <main class="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-8">
+        <div th:if="${message}" class="alert-success mt-5" role="status" th:text="${message}"></div>
+        <div th:if="${error}" class="alert-error mt-5" role="alert" th:text="${error}"></div>
+        <div th:insert="${content}"></div>
+      </main>
     </div>
+    <script>
+      document.getElementById("theme-toggle").addEventListener("click", function () {
+        var dark = !document.documentElement.classList.contains("dark");
+        document.documentElement.classList.toggle("dark", dark);
+        try {
+          localStorage.setItem("sda-theme", dark ? "dark" : "light");
+        } catch (e) {}
+      });
+    </script>
   </body>
 </html>

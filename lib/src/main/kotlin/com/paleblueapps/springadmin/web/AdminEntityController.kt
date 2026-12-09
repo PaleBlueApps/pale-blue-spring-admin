@@ -29,6 +29,7 @@ import org.springframework.web.util.UriUtils
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 
 @Controller
 @RequestMapping(path = ["\${spring.data.admin.base-path:/admin}"])
@@ -54,7 +55,7 @@ class AdminEntityController(
         desc: AdminEntityDescriptor,
     ): List<List<Any?>> =
         content.map { entityObj ->
-            attributeTitles.map { attribute -> readAttributeValue(entityObj, attribute, desc) }
+            attributeTitles.map { attribute -> displayValue(readAttributeValue(entityObj, attribute, desc)) }
         }
 
     private fun buildRowIds(content: List<Any>): List<Any?> = content.map { crud.getId(it) }
@@ -295,6 +296,7 @@ class AdminEntityController(
             showRelations = true,
             id = id,
         )
+        model.addAttribute("objectLabel", found.toString())
 
         return "sda/entity-detail"
     }
@@ -536,7 +538,7 @@ class AdminEntityController(
             "targetEntity" to (targetDesc?.entityName ?: ""),
             "targetDisplayName" to (targetDesc?.displayName ?: name),
             "attributeTitles" to attributeTitles,
-            "rows" to items.map { elem -> attributeTitles.map { readPropertyValue(elem, it) } },
+            "rows" to items.map { elem -> attributeTitles.map { displayValue(readPropertyValue(elem, it)) } },
             "cellLinks" to buildCellLinks(attributeTitles, items),
             "rowIds" to items.map { crud.getId(it) },
             "totalCount" to totalCount,
@@ -569,6 +571,14 @@ class AdminEntityController(
     private fun mappedByOf(field: java.lang.reflect.Field): String? =
         (field.getAnnotation(OneToMany::class.java)?.mappedBy ?: field.getAnnotation(ManyToMany::class.java)?.mappedBy)
             ?.takeIf { it.isNotBlank() }
+
+    // Table cells only: dates without the ISO "T" and seconds noise. Sorting uses the raw values.
+    private fun displayValue(value: Any?): Any? =
+        when (value) {
+            is LocalDateTime -> value.format(CELL_DATE_TIME)
+            is OffsetDateTime -> value.format(CELL_DATE_TIME)
+            else -> value
+        }
 
     private fun readFieldValue(
         target: Any,
@@ -783,6 +793,8 @@ class AdminEntityController(
 
         addCommonUiContext(model)
         model.addAttribute("parentDescriptor", parentDesc)
+        model.addAttribute("parentId", id)
+        model.addAttribute("parentLabel", parent.toString())
         model.addAttribute("descriptor", targetDesc)
         model.addAttribute("relName", inverse?.attribute ?: rel)
         model.addAttribute("cellLinks", cellLinks)
@@ -879,5 +891,9 @@ class AdminEntityController(
             size = pageSize,
             totalElements = total.toLong(),
         )
+    }
+
+    private companion object {
+        val CELL_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     }
 }

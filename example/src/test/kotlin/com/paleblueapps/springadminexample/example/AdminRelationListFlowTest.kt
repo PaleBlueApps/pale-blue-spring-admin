@@ -96,12 +96,12 @@ class AdminRelationListFlowTest(
                     param("dir", "desc")
                 }.andExpect {
                     status { isOk() }
-                    content { string(Matchers.containsString("2026-01-26T08:15")) }
+                    content { string(Matchers.containsString("2026-01-26 08:15")) }
                 }.andReturn()
                 .response
                 .contentAsString
 
-        val tableBody = content.substringAfter("<tbody class=\"divide-y divide-gray-100\">")
+        val tableBody = content.substringAfter("<tbody class=\"tbody\">")
 
         // stored as "2026-01-26 08:15:00.000", "2026-01-26 01:15:00" and "2026-01-25 19:50:13.947"
         assertTrue(tableBody.indexOf(">ORD-2026-1002</span") < tableBody.indexOf(">ORD-2026-1003</span"))
