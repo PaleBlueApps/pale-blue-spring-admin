@@ -21,21 +21,30 @@ import java.time.LocalDateTime
 class Order(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Int? = null,
+    var id: Int? = null,
     @Column(nullable = false, unique = true)
-    val orderNumber: String,
+    var orderNumber: String,
     @ManyToOne
     @JoinColumn(name = "customer_id", nullable = false, foreignKey = ForeignKey(name = "fk_orders_customer"))
-    val customer: Customer,
+    var customer: Customer,
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    val status: OrderStatus,
+    var status: OrderStatus,
     @ManyToOne
     @JoinColumn(name = "shipping_address_id", foreignKey = ForeignKey(name = "fk_orders_address"))
-    val shippingAddress: Address? = null,
+    var shippingAddress: Address? = null,
     @OneToMany(mappedBy = "order", fetch = FetchType.LAZY)
-    val items: List<OrderItem> = emptyList(),
+    var items: MutableList<OrderItem> = mutableListOf(),
     createdAt: LocalDateTime,
 ) : AuditedEntity(createdAt) {
+    // Identity is the database id: stable across state changes and Hibernate proxies.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Order) return false
+        return id != null && id == other.id
+    }
+
+    override fun hashCode(): Int = Order::class.hashCode()
+
     override fun toString(): String = orderNumber
 }

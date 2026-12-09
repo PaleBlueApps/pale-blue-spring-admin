@@ -20,17 +20,26 @@ import java.math.BigDecimal
 class OrderItem(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Int? = null,
+    var id: Int? = null,
     @ManyToOne
     @JoinColumn(name = "order_id", nullable = false, foreignKey = ForeignKey(name = "fk_order_items_order"))
-    val order: Order,
+    var order: Order,
     @ManyToOne
     @JoinColumn(name = "product_id", nullable = false, foreignKey = ForeignKey(name = "fk_order_items_product"))
-    val product: Product,
+    var product: Product,
     @Column(nullable = false)
-    val quantity: Int,
+    var quantity: Int,
     @Column(nullable = false)
-    val unitPrice: BigDecimal,
+    var unitPrice: BigDecimal,
 ) {
+    // Identity is the database id: stable across state changes and Hibernate proxies.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is OrderItem) return false
+        return id != null && id == other.id
+    }
+
+    override fun hashCode(): Int = OrderItem::class.hashCode()
+
     override fun toString(): String = "$quantity × $product"
 }

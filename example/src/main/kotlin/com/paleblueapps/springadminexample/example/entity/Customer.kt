@@ -15,21 +15,30 @@ import jakarta.persistence.Table
 class Customer(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Int? = null,
+    var id: Int? = null,
     @Column(nullable = false)
-    val firstName: String,
+    var firstName: String,
     @Column(nullable = false)
-    val lastName: String,
+    var lastName: String,
     @Column(nullable = false, unique = true)
-    val email: String,
-    val phone: String? = null,
+    var email: String,
+    var phone: String? = null,
     @Column(nullable = false)
-    val loyaltyPoints: Int = 0,
+    var loyaltyPoints: Int = 0,
     // Mapped collection: shown on the customer page as "orders".
     // Addresses and reviews are not mapped here and show up as linked records instead.
     @OneToMany(mappedBy = "customer", fetch = FetchType.LAZY)
-    val orders: List<Order> = emptyList(),
+    var orders: MutableList<Order> = mutableListOf(),
 ) {
+    // Identity is the database id: stable across state changes and Hibernate proxies.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Customer) return false
+        return id != null && id == other.id
+    }
+
+    override fun hashCode(): Int = Customer::class.hashCode()
+
     override fun toString(): String = "$firstName $lastName"
 
     @AdminComputedField("Orders placed")

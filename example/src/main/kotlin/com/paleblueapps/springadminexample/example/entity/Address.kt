@@ -15,20 +15,29 @@ import jakarta.persistence.Table
 class Address(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Int? = null,
+    var id: Int? = null,
     @ManyToOne
     @JoinColumn(name = "customer_id", nullable = false, foreignKey = ForeignKey(name = "fk_addresses_customer"))
-    val customer: Customer,
+    var customer: Customer,
     @Column(nullable = false)
-    val label: String,
+    var label: String,
     @Column(nullable = false)
-    val line1: String,
+    var line1: String,
     @Column(nullable = false)
-    val city: String,
+    var city: String,
     @Column(nullable = false)
-    val postalCode: String,
+    var postalCode: String,
     @Column(nullable = false)
-    val country: String,
+    var country: String,
 ) {
+    // Identity is the database id: stable across state changes and Hibernate proxies.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Address) return false
+        return id != null && id == other.id
+    }
+
+    override fun hashCode(): Int = Address::class.hashCode()
+
     override fun toString(): String = "$line1, $city"
 }

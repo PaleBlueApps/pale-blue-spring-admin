@@ -16,22 +16,31 @@ import java.math.BigDecimal
 class Product(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Int? = null,
+    var id: Int? = null,
     @Column(nullable = false, unique = true)
-    val sku: String,
+    var sku: String,
     @Column(nullable = false)
-    val name: String,
+    var name: String,
     @Column(columnDefinition = "TEXT")
-    val description: String? = null,
+    var description: String? = null,
     @Column(nullable = false)
-    val price: BigDecimal,
+    var price: BigDecimal,
     @Column(nullable = false)
-    val stockQuantity: Int,
+    var stockQuantity: Int,
     @Column(nullable = false)
-    val active: Boolean = true,
+    var active: Boolean = true,
     @ManyToOne
     @JoinColumn(name = "category_id", nullable = false, foreignKey = ForeignKey(name = "fk_products_category"))
-    val category: Category,
+    var category: Category,
 ) {
+    // Identity is the database id: stable across state changes and Hibernate proxies.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Product) return false
+        return id != null && id == other.id
+    }
+
+    override fun hashCode(): Int = Product::class.hashCode()
+
     override fun toString(): String = name
 }

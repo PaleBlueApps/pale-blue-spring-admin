@@ -7,5 +7,5 @@ import java.time.LocalDateTime
 @MappedSuperclass
 open class AuditedEntity(
     @Column(name = "created_at", nullable = false)
-    open val createdAt: LocalDateTime,
+    open var createdAt: LocalDateTime,
 )
