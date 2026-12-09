@@ -167,7 +167,7 @@
                       <a
                         class="inline-flex items-center gap-1 hover:underline"
                         th:href="${listBaseUrl + '?page=0' + (size != null ? '&size=' + size : '') + '&sort=' + attribute + '&dir=' + ((sort == attribute and dir == 'asc') ? 'desc' : 'asc') + (q != null ? '&q=' + q : '')}"
-                        th:text="${attribute}"
+                        th:text="${labels.of(attribute)}"
                       ></a>
                       <a
                         th:href="${listBaseUrl + '?page=0' + (size != null ? '&size=' + size : '') + (q != null ? '&q=' + q : '')}"

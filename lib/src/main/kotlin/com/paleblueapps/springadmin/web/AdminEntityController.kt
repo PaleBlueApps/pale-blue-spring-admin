@@ -62,6 +62,7 @@ class AdminEntityController(
         model.addAttribute("title", props.ui.title)
         model.addAttribute("basePath", props.basePath)
         model.addAttribute("entities", registry.all())
+        model.addAttribute("labels", AdminLabels)
     }
 
     // endregion
@@ -380,7 +381,7 @@ class AdminEntityController(
 
                     mapOf(
                         "name" to attr.name,
-                        "label" to humanize(attr.name),
+                        "label" to AdminLabels.of(attr.name),
                         "inputType" to inputTypeFor(attr),
                         "value" to formatValue(attr, value),
                         "required" to isFieldRequired(attr, desc, createMode),
@@ -402,7 +403,7 @@ class AdminEntityController(
                     }
                 mapOf(
                     "name" to name,
-                    "label" to humanize(name),
+                    "label" to AdminLabels.of(name),
                     "inputType" to "text",
                     "value" to value?.toString(),
                     "required" to false,
@@ -680,12 +681,6 @@ class AdminEntityController(
                 ?.columnDefinition
                 ?.contains("TEXT", ignoreCase = true) == true
     }
-
-    private fun humanize(name: String): String =
-        name
-            .replace(Regex("([a-z])([A-Z])"), "$1 $2")
-            .replace('_', ' ')
-            .replaceFirstChar { it.uppercase() }
 
     private fun buildBulkDeleteMessage(
         displayName: String,

@@ -42,6 +42,9 @@ class AdminRelationListFlowTest(
                 content { string(Matchers.containsString("/admin/customer/1/rel/address.customer")) }
                 content { string(Matchers.containsString("/admin/customer/1/rel/review.customer")) }
                 content { string(Matchers.containsString("· customer")) }
+                // column headers are spaced out, not raw field names
+                content { string(Matchers.containsString(">Order Number</th>")) }
+                content { string(Matchers.containsString(">Postal Code</th>")) }
                 // Order.customer is already shown via Customer.orders (mappedBy), so no duplicate
                 content { string(Matchers.not(Matchers.containsString("/rel/order.customer"))) }
                 // linked reviews show the other side (product), linked to its page
