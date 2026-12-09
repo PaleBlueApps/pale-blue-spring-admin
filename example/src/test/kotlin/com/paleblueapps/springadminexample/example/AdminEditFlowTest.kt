@@ -22,23 +22,23 @@ class AdminEditFlowTest(
     @Test
     fun `detail page renders editable pre-populated form`() {
         mockMvc
-            .get("/admin/user/1")
+            .get("/admin/customer/1")
             .andExpect {
                 status { isOk() }
-                content { string(Matchers.containsString("<form id=\"entity-edit-form\" action=\"/admin/user/1\" method=\"post\">")) }
-                content { string(Matchers.containsString("name=\"username\"")) }
-                content { string(Matchers.containsString("value=\"john_doe\"")) }
-                content { string(Matchers.containsString("value=\"john@example.com\"")) }
+                content { string(Matchers.containsString("<form id=\"entity-edit-form\" action=\"/admin/customer/1\" method=\"post\">")) }
+                content { string(Matchers.containsString("name=\"firstName\"")) }
+                content { string(Matchers.containsString("value=\"Olivia\"")) }
+                content { string(Matchers.containsString("value=\"olivia.bennett@example.com\"")) }
             }
     }
 
     @Test
     fun `create page renders shared form with create action and hidden generated id`() {
         mockMvc
-            .get("/admin/user/new")
+            .get("/admin/customer/new")
             .andExpect {
                 status { isOk() }
-                content { string(Matchers.containsString("<form id=\"entity-edit-form\" action=\"/admin/user\" method=\"post\">")) }
+                content { string(Matchers.containsString("<form id=\"entity-edit-form\" action=\"/admin/customer\" method=\"post\">")) }
                 content { string(Matchers.containsString(">Create<")) }
                 content { string(Matchers.not(Matchers.containsString("name=\"id\""))) }
                 content { string(Matchers.not(Matchers.containsString(">Delete<"))) }
@@ -48,109 +48,117 @@ class AdminEditFlowTest(
     @Test
     fun `create persists new entity and redirects to detail page`() {
         mockMvc
-            .post("/admin/user") {
-                param("username", "new_user")
-                param("email", "new.user@example.com")
-                param("age", "45")
+            .post("/admin/customer") {
+                param("firstName", "Grace")
+                param("lastName", "Hopper")
+                param("email", "grace.hopper@example.com")
+                param("loyaltyPoints", "45")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrlPattern("/admin/user/*")
+                redirectedUrlPattern("/admin/customer/*")
                 flash { attribute("message", Matchers.containsString("was created successfully.")) }
             }
 
         mockMvc
-            .get("/admin/user")
+            .get("/admin/customer")
             .andExpect {
-                content { string(Matchers.containsString("new_user")) }
-                content { string(Matchers.containsString("new.user@example.com")) }
+                content { string(Matchers.containsString("Hopper")) }
+                content { string(Matchers.containsString("grace.hopper@example.com")) }
             }
     }
 
     @Test
     fun `create rejects invalid values and shows error`() {
         mockMvc
-            .post("/admin/user") {
-                param("username", "invalid_user")
-                param("email", "invalid.user@example.com")
-                param("age", "not-a-number")
+            .post("/admin/customer") {
+                param("firstName", "Invalid")
+                param("lastName", "Customer")
+                param("email", "invalid.customer@example.com")
+                param("loyaltyPoints", "not-a-number")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user/new")
-                flash { attribute("error", "Invalid value for age: not-a-number") }
+                redirectedUrl("/admin/customer/new")
+                flash { attribute("error", "Invalid value for loyaltyPoints: not-a-number") }
             }
     }
 
     @Test
     fun `save updates scalar fields`() {
         mockMvc
-            .post("/admin/user/1") {
+            .post("/admin/customer/1") {
                 param("id", "1")
-                param("username", "john_updated")
-                param("email", "john.updated@example.com")
-                param("age", "40")
+                param("firstName", "Olivia")
+                param("lastName", "Bennett-Hale")
+                param("email", "olivia.hale@example.com")
+                param("loyaltyPoints", "1500")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user/1")
-                flash { attribute("message", "The User \"1\" was saved successfully.") }
+                redirectedUrl("/admin/customer/1")
+                flash { attribute("message", "The Customer \"1\" was saved successfully.") }
             }
 
         mockMvc
-            .get("/admin/user/1")
+            .get("/admin/customer/1")
             .andExpect {
-                content { string(Matchers.containsString("value=\"john_updated\"")) }
-                content { string(Matchers.containsString("value=\"john.updated@example.com\"")) }
-                content { string(Matchers.containsString("value=\"40\"")) }
+                content { string(Matchers.containsString("value=\"Bennett-Hale\"")) }
+                content { string(Matchers.containsString("value=\"olivia.hale@example.com\"")) }
+                content { string(Matchers.containsString("value=\"1500\"")) }
             }
     }
 
     @Test
     fun `save updates many to one relation through dropdown`() {
         mockMvc
-            .post("/admin/post/1") {
+            .post("/admin/product/1") {
                 param("id", "1")
-                param("title", "First Post")
-                param("content", "Welcome to the example application!")
-                param("user", "2")
+                param("sku", "AUD-001")
+                param("name", "Noise-Cancelling Headphones")
+                param("price", "249.00")
+                param("stockQuantity", "42")
+                param("active", "true")
+                param("category", "2")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/post/1")
-                flash { attribute("message", "The Post \"1\" was saved successfully.") }
+                redirectedUrl("/admin/product/1")
+                flash { attribute("message", "The Product \"1\" was saved successfully.") }
             }
 
         mockMvc
-            .get("/admin/post/1")
+            .get("/admin/product/1")
             .andExpect {
-                content { string(Matchers.containsString("name=\"user\"")) }
-                content { string(Matchers.containsString("selected=\"selected\"")) }
-                content { string(Matchers.containsString("alice_smith</option>")) }
+                content { string(Matchers.containsString("name=\"category\"")) }
+                content { string(Matchers.matchesRegex("(?s).*value=\"2\"\\s+selected=\"selected\"\\s+>Computers</option>.*")) }
             }
     }
 
     @Test
     fun `create rejects missing required relation and shows error`() {
         mockMvc
-            .post("/admin/post") {
-                param("title", "Missing author")
-                param("content", "Post without relation")
+            .post("/admin/product") {
+                param("sku", "MISC-001")
+                param("name", "Uncategorised product")
+                param("price", "9.99")
+                param("stockQuantity", "1")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/post/new")
-                flash { attribute("error", "user is required.") }
+                redirectedUrl("/admin/product/new")
+                flash { attribute("error", "category is required.") }
             }
     }
 
     @Test
     fun `save rejects invalid values and shows error`() {
         mockMvc
-            .post("/admin/user/1") {
+            .post("/admin/customer/1") {
                 param("id", "1")
-                param("username", "john_doe")
-                param("email", "john@example.com")
-                param("age", "not-a-number")
+                param("firstName", "Olivia")
+                param("lastName", "Bennett")
+                param("email", "olivia.bennett@example.com")
+                param("loyaltyPoints", "not-a-number")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user/1")
-                flash { attribute("error", "Invalid value for age: not-a-number") }
+                redirectedUrl("/admin/customer/1")
+                flash { attribute("error", "Invalid value for loyaltyPoints: not-a-number") }
             }
     }
 

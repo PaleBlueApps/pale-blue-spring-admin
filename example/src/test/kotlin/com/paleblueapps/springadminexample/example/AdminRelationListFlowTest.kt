@@ -23,7 +23,7 @@ class AdminRelationListFlowTest(
     @Test
     fun `relation list renders bulk action controls`() {
         mockMvc
-            .get("/admin/user/1/rel/posts")
+            .get("/admin/customer/1/rel/orders")
             .andExpect {
                 status { isOk() }
                 content { string(Matchers.containsString("name=\"action\"")) }
@@ -34,32 +34,29 @@ class AdminRelationListFlowTest(
 
     @Test
     fun `detail page shows entities linking back without a mapped collection`() {
-        val content =
-            mockMvc
-                .get("/admin/user/1")
-                .andExpect {
-                    status { isOk() }
-                    content { string(Matchers.containsString("/admin/user/1/rel/userRole.user")) }
-                    content { string(Matchers.containsString("· user")) }
-                    // linked table shows the other side of the join (role), linked to its page
-                    content { string(Matchers.containsString("href=\"/admin/role/1\"")) }
-                    // Post.user is already shown via User.posts (mappedBy), so no duplicate
-                    content { string(Matchers.not(Matchers.containsString("/rel/post.user"))) }
-                }.andReturn()
-                .response
-                .contentAsString
-
-        assertTrue(content.contains("/admin/user/1/rel/posts"))
+        mockMvc
+            .get("/admin/customer/1")
+            .andExpect {
+                status { isOk() }
+                content { string(Matchers.containsString("/admin/customer/1/rel/orders")) }
+                content { string(Matchers.containsString("/admin/customer/1/rel/address.customer")) }
+                content { string(Matchers.containsString("/admin/customer/1/rel/review.customer")) }
+                content { string(Matchers.containsString("· customer")) }
+                // Order.customer is already shown via Customer.orders (mappedBy), so no duplicate
+                content { string(Matchers.not(Matchers.containsString("/rel/order.customer"))) }
+                // linked reviews show the other side (product), linked to its page
+                content { string(Matchers.containsString("href=\"/admin/product/1\"")) }
+            }
     }
 
     @Test
     fun `inverse relation opens in the relation list`() {
         mockMvc
-            .get("/admin/role/3/rel/userRole.role")
+            .get("/admin/category/1/rel/product.category")
             .andExpect {
                 status { isOk() }
-                content { string(Matchers.containsString("/admin/userRole/2")) }
-                content { string(Matchers.not(Matchers.containsString("/admin/userRole/3\""))) }
+                content { string(Matchers.containsString("/admin/product/4")) }
+                content { string(Matchers.not(Matchers.containsString("/admin/product/5\""))) }
             }
     }
 
@@ -67,14 +64,11 @@ class AdminRelationListFlowTest(
     fun `relation list sorts inherited LocalDateTime values descending`() {
         val content =
             mockMvc
-                .get("/admin/board/1/rel/entries") {
+                .get("/admin/customer/1/rel/orders") {
                     param("sort", "createdAt")
                     param("dir", "desc")
                 }.andExpect {
                     status { isOk() }
-                    content { string(Matchers.containsString("newest")) }
-                    content { string(Matchers.containsString("middle")) }
-                    content { string(Matchers.containsString("older")) }
                     content { string(Matchers.containsString("2026-01-26T08:15")) }
                 }.andReturn()
                 .response
@@ -82,19 +76,20 @@ class AdminRelationListFlowTest(
 
         val tableBody = content.substringAfter("<tbody class=\"divide-y divide-gray-100\">")
 
-        assertTrue(tableBody.indexOf(">newest</span") < tableBody.indexOf(">middle</span"))
-        assertTrue(tableBody.indexOf(">middle</span") < tableBody.indexOf(">older</span"))
+        // stored as "2026-01-26 08:15:00.000", "2026-01-26 01:15:00" and "2026-01-25 19:50:13.947"
+        assertTrue(tableBody.indexOf(">ORD-2026-1002</span") < tableBody.indexOf(">ORD-2026-1003</span"))
+        assertTrue(tableBody.indexOf(">ORD-2026-1003</span") < tableBody.indexOf(">ORD-2026-1001</span"))
     }
 
     @Test
     fun `relation list selected items can flow to existing delete confirmation`() {
         mockMvc
-            .post("/admin/post/actions") {
+            .post("/admin/order/actions") {
                 param("action", "delete")
                 param("selectedIds", "1", "2")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/post/delete")
+                redirectedUrl("/admin/order/delete")
                 flash { attribute("selectedIds", listOf("1", "2")) }
             }
     }
