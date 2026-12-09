@@ -33,6 +33,37 @@ class AdminRelationListFlowTest(
     }
 
     @Test
+    fun `detail page shows entities linking back without a mapped collection`() {
+        val content =
+            mockMvc
+                .get("/admin/user/1")
+                .andExpect {
+                    status { isOk() }
+                    content { string(Matchers.containsString("/admin/user/1/rel/userRole.user")) }
+                    content { string(Matchers.containsString("· user")) }
+                    // linked table shows the other side of the join (role), linked to its page
+                    content { string(Matchers.containsString("href=\"/admin/role/1\"")) }
+                    // Post.user is already shown via User.posts (mappedBy), so no duplicate
+                    content { string(Matchers.not(Matchers.containsString("/rel/post.user"))) }
+                }.andReturn()
+                .response
+                .contentAsString
+
+        assertTrue(content.contains("/admin/user/1/rel/posts"))
+    }
+
+    @Test
+    fun `inverse relation opens in the relation list`() {
+        mockMvc
+            .get("/admin/role/3/rel/userRole.role")
+            .andExpect {
+                status { isOk() }
+                content { string(Matchers.containsString("/admin/userRole/2")) }
+                content { string(Matchers.not(Matchers.containsString("/admin/userRole/3\""))) }
+            }
+    }
+
+    @Test
     fun `relation list sorts inherited LocalDateTime values descending`() {
         val content =
             mockMvc

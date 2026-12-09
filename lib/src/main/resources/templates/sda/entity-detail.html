@@ -148,10 +148,9 @@
             class="px-4 py-3 border-b border-gray-200 flex items-center justify-between"
           >
             <div class="font-semibold">
-              <span th:text="${rel['name']}">relation</span>
-              <span class="text-gray-400">/</span>
-              <span class="text-gray-600" th:text="${rel['targetDisplayName']}"
-                >Target</span
+              <span th:text="${rel['title']}">relation</span>
+              <span class="text-gray-500 font-normal" th:text="${rel['subtitle']}"
+                >/ Target</span
               >
             </div>
             <div class="flex items-center gap-3">
@@ -204,7 +203,17 @@
                     class="px-4 py-2 text-sm leading-tight text-gray-700 align-middle overflow-hidden"
                     th:each="data, dStat : ${row}"
                   >
-                    <span class="block truncate max-w-60" th:text="${data}"
+                    <a
+                      th:if="${rel['cellLinks'][rStat.index][dStat.index] != null}"
+                      class="block truncate max-w-60 text-blue-600 hover:underline"
+                      th:href="${rel['cellLinks'][rStat.index][dStat.index]}"
+                      th:text="${data}"
+                      >cell</a
+                    >
+                    <span
+                      th:unless="${rel['cellLinks'][rStat.index][dStat.index] != null}"
+                      class="block truncate max-w-60"
+                      th:text="${data}"
                       >cell</span
                     >
                   </td>
@@ -220,6 +229,7 @@
         document.addEventListener(
           "click",
           function (e) {
+            if (e.target.closest && e.target.closest("a")) return;
             const tr = e.target.closest && e.target.closest("tr[data-href]");
             if (tr) {
               const href = tr.getAttribute("data-href");

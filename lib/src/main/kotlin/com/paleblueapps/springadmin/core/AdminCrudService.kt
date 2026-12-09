@@ -130,6 +130,37 @@ class AdminCrudService(
             ).resultList
     }
 
+    /** Entities of [relation.source] whose [relation.attribute] points at [parent], up to [limit] (0 = all). */
+    fun listReferencing(
+        relation: AdminInverseRelation,
+        parent: Any,
+        limit: Int = 0,
+    ): List<Any> {
+        val desc = relation.source
+
+        @Suppress("UNCHECKED_CAST")
+        val query =
+            entityManager
+                .createQuery(
+                    "select x from ${desc.jpaName} x where x.${relation.attribute} = :parent order by x.${desc.idAttribute} asc",
+                    desc.javaType as Class<Any>,
+                ).setParameter("parent", parent)
+        if (limit > 0) query.maxResults = limit
+        return query.resultList
+    }
+
+    fun countReferencing(
+        relation: AdminInverseRelation,
+        parent: Any,
+    ): Long =
+        entityManager
+            .createQuery(
+                "select count(x) from ${relation.source.jpaName} x where x.${relation.attribute} = :parent",
+                java.lang.Long::class.java,
+            ).setParameter("parent", parent)
+            .singleResult
+            .toLong()
+
     @Transactional
     fun deleteById(
         entityKey: String,
