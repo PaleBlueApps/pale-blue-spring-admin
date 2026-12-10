@@ -230,6 +230,7 @@ class AdminSearchFlowTest(
     fun `an operator a field can't use matches nothing`() {
         assertEquals(emptyList(), rowIds("/admin/address", "city>m", "address"))
         assertEquals(emptyList(), rowIds("/admin/order", "createdAt=soon", "order"))
+        assertEquals(emptyList(), rowIds("/admin/order", "createdAt=+999999999-12-31T23:59:59.999Z", "order"))
     }
 
     @Test

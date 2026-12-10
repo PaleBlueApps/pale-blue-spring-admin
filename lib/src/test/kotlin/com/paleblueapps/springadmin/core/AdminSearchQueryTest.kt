@@ -123,6 +123,14 @@ class AdminSearchQueryTest {
     }
 
     @Test
+    fun `a date at the edge of what java time holds is not a date`() {
+        for (raw in listOf("+999999999-12-31T23:59:59.999Z", "+999999999-12-31T23:59:59.999")) {
+            assertEquals(null, AdminSearchQuery.dateRange(raw, java.time.Instant::class.java))
+            assertEquals(null, AdminSearchQuery.dateRange(raw, java.time.LocalDateTime::class.java))
+        }
+    }
+
+    @Test
     fun `a local time the clocks skip is not a date`() {
         val london = java.time.ZoneId.of("Europe/London")
         assertEquals(null, AdminSearchQuery.dateRange("2026-03-29T01:30", java.time.Instant::class.java, london))

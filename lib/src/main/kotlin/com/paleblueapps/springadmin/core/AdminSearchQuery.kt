@@ -87,6 +87,14 @@ data class AdminSearchQuery(
             raw: String,
             type: Class<*>,
             zone: ZoneId = ZoneId.systemDefault(),
+        ): Pair<Comparable<*>, Comparable<*>>? =
+            // Dates at the edge of what java.time holds (+999999999-12-31) overflow when the end is added
+            runCatching { dateRangeOrThrow(raw, type, zone) }.getOrNull()
+
+        private fun dateRangeOrThrow(
+            raw: String,
+            type: Class<*>,
+            zone: ZoneId,
         ): Pair<Comparable<*>, Comparable<*>>? {
             val text = raw.replace(' ', 'T')
             // With an offset it is one instant; a millisecond wide, the precision values are stored at
