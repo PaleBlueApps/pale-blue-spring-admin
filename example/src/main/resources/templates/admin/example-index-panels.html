@@ -34,7 +34,7 @@
         <thead><tr><th class="th">Order</th><th class="th">Customer</th><th class="th">Status</th><th class="th">Placed</th></tr></thead>
         <tbody class="tbody">
           <tr th:each="order : ${recentOrders}" class="hover:bg-dj-tint">
-            <td class="td whitespace-nowrap"><a class="link font-semibold" th:href="@{/admin/order/{id}(id=${order.id})}" th:text="${order.orderNumber}">ORD</a></td>
+            <td class="td whitespace-nowrap"><a class="link font-semibold" th:href="@{${basePath + '/order/' + order.id}}" th:text="${order.orderNumber}">ORD</a></td>
             <td class="td" th:text="${order.customer}">Customer</td>
             <td class="td"><span th:class="${order.status.name() == 'CANCELLED' ? 'badge-no' : (order.status.name() == 'PAID' ? 'badge-warn' : 'badge-yes')}" th:text="${#strings.capitalize(#strings.toLowerCase(order.status.name()))}">Paid</span></td>
             <td class="td whitespace-nowrap tabular-nums text-dj-quiet" th:text="${#temporals.format(order.createdAt, 'MMM d, HH:mm')}">Jan 1</td>
@@ -50,7 +50,7 @@
         <thead><tr><th class="th">Product</th><th class="th">SKU</th><th class="th text-right">In stock</th></tr></thead>
         <tbody class="tbody">
           <tr th:each="product : ${lowStockProducts}" class="hover:bg-dj-tint">
-            <td class="td"><a class="link font-semibold" th:href="@{/admin/product/{id}(id=${product.id})}" th:text="${product.name}">Product</a></td>
+            <td class="td"><a class="link font-semibold" th:href="@{${basePath + '/product/' + product.id}}" th:text="${product.name}">Product</a></td>
             <td class="td text-dj-quiet" th:text="${product.sku}">SKU</td>
             <td class="td text-right tabular-nums"><span th:class="${product.stockQuantity < 10 ? 'badge-warn' : 'badge-neutral'}" th:text="${product.stockQuantity}">0</span></td>
           </tr>

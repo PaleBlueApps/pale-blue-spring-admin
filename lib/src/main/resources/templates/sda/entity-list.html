@@ -6,7 +6,7 @@
 >
   <body>
     <nav id="crumbs" class="crumbs" aria-label="Breadcrumb">
-      <a th:href="${basePath}">Home</a>
+      <a th:href="@{${basePath}}">Home</a>
       <span class="crumbs-sep">›</span>
       <span th:text="${descriptor.displayName}">Entity</span>
     </nav>
@@ -17,7 +17,7 @@
     >
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 class="page-title" th:text="${'Select ' + descriptor.displayName + ' to change'}">Select entity to change</h1>
-        <a th:href="${listUrl + '/new'}" class="object-tool">
+        <a th:href="@{${listUrl + '/new'}}" class="object-tool">
           <span th:text="${'Add ' + descriptor.displayName}">Add</span>
           <span aria-hidden="true" class="text-sm leading-none">+</span>
         </a>
@@ -72,11 +72,11 @@
                   >
                     <a
                       class="inline-flex items-center gap-1 hover:text-dj-link-hover"
-                      th:href="${listUrl + '?page=0' + (size != null ? '&size=' + size : '') + '&sort=' + attribute + '&dir=' + ((sort == attribute and dir == 'asc') ? 'desc' : 'asc') + (q != null ? '&q=' + q : '')}"
+                      th:href="@{${listUrl + '?page=0' + (size != null ? '&size=' + size : '') + '&sort=' + attribute + '&dir=' + ((sort == attribute and dir == 'asc') ? 'desc' : 'asc') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
                       th:text="${labels.of(attribute)}"
                     ></a>
                     <a
-                      th:href="${listUrl + '?page=0' + (size != null ? '&size=' + size : '') + (q != null ? '&q=' + q : '')}"
+                      th:href="@{${listUrl + '?page=0' + (size != null ? '&size=' + size : '') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
                       th:if="${sort == attribute}"
                       class="link ml-1"
                       title="Remove from sorting"

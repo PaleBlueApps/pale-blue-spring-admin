@@ -19,13 +19,13 @@
           <tbody class="tbody">
             <tr th:each="e : ${entities}" class="hover:bg-dj-tint">
               <th scope="row" class="td w-full text-left font-normal">
-                <a class="link" th:href="${basePath + '/' + e.entityName}" th:text="${e.displayName}">Entity</a>
+                <a class="link" th:href="@{${basePath + '/' + e.entityName}}" th:text="${e.displayName}">Entity</a>
               </th>
               <td class="td">
-                <a class="add-link" th:href="${basePath + '/' + e.entityName + '/new'}">+ Add</a>
+                <a class="add-link" th:href="@{${basePath + '/' + e.entityName + '/new'}}">+ Add</a>
               </td>
               <td class="td">
-                <a class="add-link" th:href="${basePath + '/' + e.entityName}">✎ Change</a>
+                <a class="add-link" th:href="@{${basePath + '/' + e.entityName}}">✎ Change</a>
               </td>
             </tr>
           </tbody>

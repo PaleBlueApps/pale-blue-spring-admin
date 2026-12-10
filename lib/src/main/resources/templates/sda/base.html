@@ -8,7 +8,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title th:text="${title} ?: 'Admin'">Admin</title>
-    <link th:if="${logoUrl != null}" rel="icon" th:href="${logoUrl}" />
+    <link th:if="${logoUrl != null}" rel="icon" th:href="@{${logoUrl}}" />
     <!-- Apply the saved (or OS) theme before first paint to avoid a light flash -->
     <script>
       (function () {
@@ -51,8 +51,8 @@
         color-scheme: light;
       }
       html.dark {
-        --primary: #14958a;
-        --primary-hover: #1aa99d;
+        --primary: #0f766e;
+        --primary-hover: #107f76;
         --link: #4fd1c1;
         --link-hover: #8ae6db;
         --body-fg: #e6e6e8;
@@ -66,8 +66,8 @@
         --plain-hover: #2f2f34;
         --selected-row: #33290f;
         --sorted: #202024;
-        --delete: #e05656;
-        --delete-hover: #ea6b6b;
+        --delete: #c53d3d;
+        --delete-hover: #b83636;
         --success-bg: #10291d;
         --success-line: #3fbf83;
         --error-bg: #2e1414;
@@ -178,8 +178,8 @@
   >
     <header class="z-30 shrink-0 bg-dj-surface text-dj-fg">
       <div class="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
-        <a class="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold tracking-tight text-dj-fg" th:href="${basePath}">
-          <img th:if="${logoUrl != null}" th:src="${logoUrl}" alt="" class="h-7 w-7 shrink-0 rounded-[6px]" />
+        <a class="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold tracking-tight text-dj-fg" th:href="@{${basePath}}">
+          <img th:if="${logoUrl != null}" th:src="@{${logoUrl}}" alt="" class="h-7 w-7 shrink-0 rounded-[6px]" />
           <span th:if="${logoUrl == null}" class="h-3.5 w-3.5 shrink-0 rounded-[4px] bg-dj-accent" aria-hidden="true"></span>
           <span class="truncate" th:text="${title} ?: 'Admin'">Admin</span>
         </a>
@@ -192,7 +192,7 @@
             <nav class="module absolute right-0 z-40 mt-2 max-h-[70vh] w-60 overflow-y-auto border-dj-border py-1 shadow-lg">
               <a
                 th:each="e : ${entities}"
-                th:href="${basePath + '/' + e.entityName}"
+                th:href="@{${basePath + '/' + e.entityName}}"
                 class="nav-item"
                 th:classappend="${e.entityName == activeEntity} ? 'nav-item-active'"
                 th:text="${e.displayName}"
@@ -232,13 +232,13 @@
             th:classappend="${e.entityName == activeEntity} ? 'nav-row-active'"
           >
             <a
-              th:href="${basePath + '/' + e.entityName}"
+              th:href="@{${basePath + '/' + e.entityName}}"
               class="truncate text-dj-fg after:absolute after:inset-0 after:content-[''] hover:text-dj-link focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-dj-primary"
               th:classappend="${e.entityName == activeEntity} ? 'font-semibold'"
               th:text="${e.displayName}"
               >Entity</a
             >
-            <a th:href="${basePath + '/' + e.entityName + '/new'}" class="add-link relative z-10" th:title="${'Add ' + e.displayName}">+ Add</a>
+            <a th:href="@{${basePath + '/' + e.entityName + '/new'}}" class="add-link relative z-10" th:title="${'Add ' + e.displayName}">+ Add</a>
           </div>
         </nav>
         </div>

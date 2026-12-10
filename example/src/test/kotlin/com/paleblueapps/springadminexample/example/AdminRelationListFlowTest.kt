@@ -81,6 +81,13 @@ class AdminRelationListFlowTest(
     }
 
     @Test
+    fun `sort and page links encode the search text`() {
+        mockMvc
+            .get("/admin/customer") { param("q", "a&b#c") }
+            .andExpect { content { string(Matchers.containsString("q=a%26b%23c")) } }
+    }
+
+    @Test
     fun `a huge page number shows an empty page instead of failing`() {
         for (url in listOf("/admin/category/1/rel/product.category", "/admin/customer/1/rel/orders", "/admin/product")) {
             mockMvc.get(url) { param("page", "100000000") }.andExpect { status { isOk() } }

@@ -13,7 +13,7 @@
             <a
               class="inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 text-dj-link"
               th:classappend="${pagination.currentPage == 0} ? 'pointer-events-none text-dj-quiet opacity-60' : 'hover:underline'"
-              th:href="${baseUrl + '?page=' + (pagination.currentPage - 1) + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + q : '')}"
+              th:href="@{${baseUrl + '?page=' + (pagination.currentPage - 1) + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
               >‹ Previous</a
             >
           </li>
@@ -23,7 +23,7 @@
             <a
               class="inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 text-dj-link"
               th:classappend="${i == pagination.currentPage} ? '!bg-dj-primary font-semibold !text-white' : 'hover:underline'"
-              th:href="${baseUrl + '?page=' + i + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + q : '')}"
+              th:href="@{${baseUrl + '?page=' + i + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
               th:text="${i + 1}"
               >1</a
             >
@@ -39,7 +39,7 @@
             <a
               class="inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 text-dj-link"
               th:classappend="${i == pagination.currentPage} ? '!bg-dj-primary font-semibold !text-white' : 'hover:underline'"
-              th:href="${baseUrl + '?page=' + i + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + q : '')}"
+              th:href="@{${baseUrl + '?page=' + i + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
               th:text="${i + 1}"
               >1</a
             >
@@ -55,7 +55,7 @@
             <a
               class="inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 text-dj-link"
               th:classappend="${i == pagination.currentPage} ? '!bg-dj-primary font-semibold !text-white' : 'hover:underline'"
-              th:href="${baseUrl + '?page=' + i + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + q : '')}"
+              th:href="@{${baseUrl + '?page=' + i + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
               th:text="${i + 1}"
               >1</a
             >
@@ -65,7 +65,7 @@
             <a
               class="inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 text-dj-link"
               th:classappend="${pagination.currentPage >= pagination.totalPages - 1} ? 'pointer-events-none text-dj-quiet opacity-60' : 'hover:underline'"
-              th:href="${baseUrl + '?page=' + (pagination.currentPage + 1) + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + q : '')}"
+              th:href="@{${baseUrl + '?page=' + (pagination.currentPage + 1) + (size != null ? '&size=' + size : '') + (sort != null ? '&sort=' + sort : '') + (dir != null ? '&dir=' + dir : '') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
               >Next ›</a
             >
           </li>

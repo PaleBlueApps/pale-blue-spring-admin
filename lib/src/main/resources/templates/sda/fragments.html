@@ -6,7 +6,7 @@
       <a
         th:if="${href != null}"
         class="link block max-w-60 truncate"
-        th:href="${href}"
+        th:href="@{${href}}"
         th:title="${data}"
         th:text="${data}"
         >cell</a
@@ -41,7 +41,7 @@
         />
       </div>
       <button type="submit" class="btn-plain py-1.5">Search</button>
-      <a th:if="${q != null and !#strings.isEmpty(q)}" th:href="${clearUrl}" class="link text-[13px]">Clear</a>
+      <a th:if="${q != null and !#strings.isEmpty(q)}" th:href="@{${clearUrl}}" class="link text-[13px]">Clear</a>
     </th:block>
     <!-- "Made by Pale Blue" credit, shown in the sidebar (desktop) and at the end of the page (mobile) -->
     <p th:fragment="credit" class="flex items-center px-4 py-3 text-[12px] leading-none text-dj-quiet">

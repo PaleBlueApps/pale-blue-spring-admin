@@ -6,9 +6,9 @@
 >
   <body>
     <nav id="crumbs" class="crumbs" aria-label="Breadcrumb">
-      <a th:href="${basePath}">Home</a>
+      <a th:href="@{${basePath}}">Home</a>
       <span class="crumbs-sep">›</span>
-      <a th:href="${basePath + '/' + descriptor.entityName}" th:text="${descriptor.displayName}">Entity</a>
+      <a th:href="@{${basePath + '/' + descriptor.entityName}}" th:text="${descriptor.displayName}">Entity</a>
       <span class="crumbs-sep">›</span>
       <span>Delete multiple objects</span>
     </nav>
@@ -33,7 +33,7 @@
         <input th:if="${_csrf != null}" type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
         <input th:each="selectedId : ${selectedIds}" type="hidden" name="selectedIds" th:value="${selectedId}" />
         <button type="submit" class="btn-danger">Yes, I'm sure</button>
-        <a th:href="${listUrl}" class="btn-plain">No, take me back</a>
+        <a th:href="@{${listUrl}}" class="btn-plain">No, take me back</a>
       </form>
     </div>
   </body>
