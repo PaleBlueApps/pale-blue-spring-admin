@@ -5,6 +5,7 @@ import com.paleblueapps.springadmin.core.AdminCrudService
 import com.paleblueapps.springadmin.core.AdminEntityDescriptor
 import com.paleblueapps.springadmin.core.AdminEntityRegistry
 import com.paleblueapps.springadmin.core.AdminListScope
+import com.paleblueapps.springadmin.core.AdminSearchQuery
 import com.paleblueapps.springadmin.core.DataPage
 import com.paleblueapps.springadmin.core.PaginationInfo
 import jakarta.persistence.Column
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
 import org.springframework.web.util.UriUtils
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -49,8 +51,9 @@ class AdminEntityController(
     private fun computePageSize(requested: Int): Int =
         if (requested <= 0) props.pagination.defaultSize else requested.coerceAtMost(props.pagination.maxSize)
 
+    // Plain columns, then links to other records (shown by their label), then computed fields
     private fun extractAttributeTitlesForList(entityDesc: AdminEntityDescriptor): List<String> =
-        entityDesc.attributes.map { it.name } + entityDesc.computedFields.keys
+        entityDesc.attributes.map { it.name } + associationColumns(entityDesc, null) + entityDesc.computedFields.keys
 
     private fun buildRows(
         attributeTitles: List<String>,
@@ -95,6 +98,9 @@ class AdminEntityController(
         addCommonUiContext(model)
         model.addAttribute("descriptor", desc)
         model.addAttribute("attributeTitles", attributeTitles)
+        model.addAttribute("cellLinks", buildCellLinks(attributeTitles, data.content))
+        // The database sorts plain columns; a link column would sort by id, not the label shown
+        model.addAttribute("sortableColumns", desc.attributes.map { it.name }.toSet())
         model.addAttribute("data", data)
         model.addAttribute("rows", rows)
         model.addAttribute("rowIds", rowIds)
@@ -102,6 +108,10 @@ class AdminEntityController(
         model.addAttribute("sort", sort)
         model.addAttribute("dir", dir)
         model.addAttribute("q", q)
+        val searchFields = crud.filterableFields(desc)
+        model.addAttribute("searchFields", searchFields)
+        model.addAttribute("searchValues", crud.searchValues(desc, searchFields))
+        model.addAttribute("searchProblems", crud.searchProblems(desc, q, searchFields))
         model.addAttribute("size", pageSize)
         model.addAttribute("pageSizes", pageSizeOptions())
         model.addAttribute("selectedAction", "")
@@ -784,8 +794,8 @@ class AdminEntityController(
         val allRowIds: List<Any?>
         if (pageInDb) {
             val scope = AdminListScope(inverse!!.attribute, parent)
-            // Default to id order so pages stay stable, as the unpaged query did
-            val dbSort = sort?.takeIf { it.isNotBlank() } ?: targetDesc.idAttribute
+            // No sort: the search ranks best matches first, else id order keeps pages stable
+            val dbSort = sort?.takeIf { it.isNotBlank() }
             dataPage = crud.list(targetDesc.entityName, page, pageSize, dbSort, dir, q, scope)
             allRowIds = crud.listIds(targetDesc.entityName, dbSort, dir, q, scope)
         } else {
@@ -817,6 +827,11 @@ class AdminEntityController(
         model.addAttribute("sort", sort)
         model.addAttribute("dir", dir)
         model.addAttribute("q", q)
+        // The same fields the database search uses, so both paths and the messages agree
+        val searchFields = crud.filterableFields(targetDesc)
+        model.addAttribute("searchFields", searchFields)
+        model.addAttribute("searchValues", crud.searchValues(targetDesc, searchFields))
+        model.addAttribute("searchProblems", crud.searchProblems(targetDesc, q, searchFields))
         model.addAttribute("size", pageSize)
         model.addAttribute("pageSizes", pageSizeOptions())
 
@@ -846,13 +861,60 @@ class AdminEntityController(
         q: String?,
         desc: AdminEntityDescriptor,
     ): List<Any> {
-        if (q.isNullOrBlank()) return items
-        val qlc = q.trim().lowercase()
-        return items.filter { elem ->
-            try {
-                val idVal = crud.getId(elem)?.toString()?.lowercase()
-                val idMatch = idVal?.contains(qlc) == true
-                val fieldMatch =
+        val groups = AdminSearchQuery.parseGroups(q, crud.filterableFields(desc))
+        if (groups.isEmpty()) return items
+        // Same as the database search: all terms of any one OR group must match, best matches first
+        return items
+            .mapNotNull { elem ->
+                try {
+                    groups
+                        .filter { group -> matchesGroup(elem, group, attributeTitles, desc) }
+                        .minOfOrNull { group -> groupRank(elem, group, desc) }
+                        ?.let { elem to it }
+                } catch (_: Exception) {
+                    null
+                }
+            }.sortedBy { it.second }
+            .map { it.first }
+    }
+
+    private fun groupRank(
+        elem: Any,
+        group: AdminSearchQuery,
+        desc: AdminEntityDescriptor,
+    ): Int =
+        group.filters.sumOf { filter ->
+            // Text columns, and linked records by their label
+            when (val value = readAttributeValue(elem, filter.field, desc)) {
+                is String -> value
+                null -> null
+                else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
+            }?.let { AdminSearchQuery.textRank(it, filter) } ?: 0
+        }
+
+    private fun matchesGroup(
+        elem: Any,
+        group: AdminSearchQuery,
+        attributeTitles: List<String>,
+        desc: AdminEntityDescriptor,
+    ): Boolean {
+        val filtersMatch =
+            group.filters.all { filter ->
+                val attr = desc.detailAttributes.firstOrNull { it.name == filter.field }
+                val value = readAttributeValue(elem, filter.field, desc)
+                (attr == null || filter.op in crud.allowedOps(attr)) &&
+                    when {
+                        filter.isNull -> (value == null || value == "") != (filter.op == "!=")
+                        filter.op == "!=" -> value == null || !matchesFilter(value, filter.copy(op = "="))
+                        else -> matchesFilter(value, filter)
+                    }
+            }
+        val idText = crud.getId(elem)?.toString()?.lowercase()
+        // Like the database search: each word in some column, or a number that is the id
+        val textMatch =
+            group.words.map { it.lowercase() }.all { qlc ->
+                // 007 is id 7, as in the database search
+                idText == qlc || (qlc.toLongOrNull() != null && qlc.toLongOrNull() == idText?.toLongOrNull()) ||
                     attributeTitles.any { an ->
                         // Text columns, plus linked records by the label their column shows
                         when (val value = readAttributeValue(elem, an, desc)) {
@@ -861,9 +923,55 @@ class AdminEntityController(
                             else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
                         }?.lowercase()?.contains(qlc) == true
                     }
-                idMatch || fieldMatch
-            } catch (_: Exception) {
+            }
+        return filtersMatch && textMatch
+    }
+
+    // Same rules as the database search: text by contains (or its letters for ~), numbers by value, links by id
+    private fun matchesFilter(
+        value: Any?,
+        filter: AdminSearchQuery.Filter,
+    ): Boolean {
+        val raw = filter.value
+        return when (value) {
+            null -> {
                 false
+            }
+
+            is Number -> {
+                // Whole-number fields take whole numbers only, as in the database search (quantity>=2.5 matches nothing)
+                val whole = value is Int || value is Long || value is Short || value is Byte
+                raw
+                    .toBigDecimalOrNull()
+                    ?.takeIf { !whole || raw.toLongOrNull() != null }
+                    ?.let { AdminSearchQuery.compare(BigDecimal(value.toString()), filter.op, it, it, true) } == true
+            }
+
+            is Comparable<*> if AdminSearchQuery.isDate(value.javaClass) -> {
+                @Suppress("UNCHECKED_CAST")
+                val range = AdminSearchQuery.dateRange(raw, value.javaClass) as Pair<Comparable<Any>, Comparable<Any>>?
+                range != null && AdminSearchQuery.compare(value as Comparable<Any>, filter.op, range.first, range.second, false)
+            }
+
+            is Boolean -> {
+                raw.lowercase() in if (value) setOf("true", "yes") else setOf("false", "no")
+            }
+
+            is String -> {
+                AdminSearchQuery.textRank(value, filter) != null
+            }
+
+            is Enum<*> -> {
+                value.name.equals(raw, ignoreCase = true)
+            }
+
+            else -> {
+                // A linked record matches like the database search does; anything else (dates, UUIDs) by its text form
+                if (registry.getByJavaType(value.javaClass) != null) {
+                    crud.linkMatches(value, filter)
+                } else {
+                    value.toString().equals(raw, ignoreCase = true)
+                }
             }
         }
     }

@@ -23,7 +23,8 @@
         </a>
       </div>
 
-      <div class="module">
+      <!-- overflow-visible so the search suggestions can extend past the card -->
+      <div class="module !overflow-visible">
         <form th:action="@{${listUrl}}" method="get" class="card-header">
           <input type="hidden" name="page" value="0" />
           <input type="hidden" name="sort" th:value="${sort}" th:if="${sort}" />
@@ -71,10 +72,12 @@
                     th:classappend="${sort == attribute} ? 'th-sorted'"
                   >
                     <a
+                      th:if="${sortableColumns.contains(attribute)}"
                       class="inline-flex items-center gap-1 hover:text-dj-link-hover"
                       th:href="@{${listUrl + '?page=0' + (size != null ? '&size=' + size : '') + '&sort=' + attribute + '&dir=' + ((sort == attribute and dir == 'asc') ? 'desc' : 'asc') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
                       th:text="${labels.of(attribute)}"
                     ></a>
+                    <span th:unless="${sortableColumns.contains(attribute)}" th:text="${labels.of(attribute)}"></span>
                     <a
                       th:href="@{${listUrl + '?page=0' + (size != null ? '&size=' + size : '') + (q != null ? '&q=' + #uris.escapeQueryParam(q) : '')}}"
                       th:if="${sort == attribute}"
@@ -102,7 +105,7 @@
                     th:each="data, dStat : ${row}"
                     th:classappend="${dStat.index == 0} ? 'font-semibold text-dj-link'"
                   >
-                    <th:block th:replace="~{sda/fragments :: cell(${data}, null)}"></th:block>
+                    <th:block th:replace="~{sda/fragments :: cell(${data}, ${cellLinks[rStat.index][dStat.index]})}"></th:block>
                   </td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(rows)}">

@@ -42,7 +42,14 @@ class AdminCrudService(
             return paginate(sorted, page, size)
         }
 
-        val orderClause = buildOrderClause(safeSort, dir)
+        val byRank = safeSort.isNullOrBlank() && search.rank != null
+        val orderClause =
+            if (byRank) {
+                " order by ${search.rank}, x.${desc.idAttribute}"
+            } else {
+                // No sort and nothing to rank by: id order keeps pages stable
+                buildOrderClause(safeSort, dir).ifEmpty { " order by x.${desc.idAttribute}" }
+            }
         val queryString =
             buildString {
                 append("select x from ")
@@ -61,6 +68,7 @@ class AdminCrudService(
             )
         query.applyPaging(page = page, size = size)
         query.applySearch(search)
+        if (byRank) search.rankParams.forEach { (name, value) -> query.setParameter(name, value) }
 
         val result = query.resultList
 
@@ -410,35 +418,356 @@ class AdminCrudService(
         return " order by x.$sort $direction"
     }
 
+    // Names usable as `field=value` in the search box: plain columns and to-one links (matched by id)
+    fun filterableFields(desc: AdminEntityDescriptor): List<String> =
+        desc.detailAttributes
+            .filter { it.persistentAttributeType == Attribute.PersistentAttributeType.BASIC || isAssociation(it) }
+            .map { it.name }
+
     private fun buildSearchParts(
         desc: AdminEntityDescriptor,
         q: String?,
         scope: AdminListScope? = null,
     ): SearchParts {
+        val groups = AdminSearchQuery.parseGroups(q, filterableFields(desc))
+        val params = mutableMapOf<String, Any>()
+        val scopeCondition =
+            scope?.let {
+                params["scopeParent"] = it.parent
+                "x.${it.attribute} = :scopeParent"
+            }
+        if (groups.isEmpty()) return SearchParts(whereClause = scopeCondition?.let { " where $it" } ?: "", params = params)
+        val rankParams = mutableMapOf<String, Any>()
+        val assoc = buildAssocSearch(desc)
+        // Each OR group's terms must all match: (a and b) or (c)
+        val conditionsAndRanks =
+            groups.mapIndexed { g, group ->
+                val ranks = mutableListOf<String>()
+                val conditions = groupConditions(desc, group, "g$g", assoc, params, ranks, rankParams)
+                "(" + conditions.joinToString(" and ") + ")" to ranks
+            }
+        val matches = conditionsAndRanks.joinToString(" or ", prefix = "(", postfix = ")") { it.first }
+        val where = " where " + listOfNotNull(scopeCondition, matches).joinToString(" and ")
+        val joinClause = if (groups.any { it.text.isNotBlank() }) assoc.joinClause else ""
+        return SearchParts(joinClause, where, params, bestGroupRank(conditionsAndRanks), rankParams)
+    }
+
+    // A row's rank is its best matching OR group's: city=li OR city=milan puts Milan (exact) first
+    private fun bestGroupRank(groups: List<Pair<String, List<String>>>): String? {
+        if (groups.all { it.second.isEmpty() }) return null
+        if (groups.size == 1) return groups[0].second.joinToString(" + ")
+        val ranks =
+            groups.map { (condition, ranks) ->
+                "(case when $condition then ${ranks.joinToString(" + ").ifEmpty { "0" }} else 99 end)"
+            }
+        // min() over the groups, as a case since JPQL has no least(): the first rank not above any later one
+        val cases =
+            ranks.dropLast(1).mapIndexed { i, r ->
+                "when " + ranks.drop(i + 1).joinToString(" and ") { "$r <= $it" } + " then $r"
+            }
+        return "case ${cases.joinToString(" ")} else ${ranks.last()} end"
+    }
+
+    private fun groupConditions(
+        desc: AdminEntityDescriptor,
+        group: AdminSearchQuery,
+        prefix: String,
+        assoc: AssocSearch,
+        params: MutableMap<String, Any>,
+        ranks: MutableList<String>,
+        rankParams: MutableMap<String, Any>,
+    ): List<String> {
         val conditions = mutableListOf<String>()
-        scope?.let { conditions += "x.${it.attribute} = :scopeParent" }
-        var joinClause = ""
-        var text: String? = null
-
-        if (!q.isNullOrBlank()) {
-            val rootFields = rootSearchableFields(desc)
-            val assoc = buildAssocSearch(desc)
-
-            val orParts = mutableListOf<String>()
-            if (rootFields.isNotEmpty()) {
-                orParts += rootFields.map { "lower(x.$it) like :q" }
+        group.filters.forEachIndexed { index, filter ->
+            val attr = desc.detailAttributes.first { it.name == filter.field }
+            val param = "${prefix}f$index"
+            val value =
+                try {
+                    filterValue(attr, filter.value)
+                } catch (_: Exception) {
+                    null
+                }
+            val column = "x.${attr.name}"
+            if (filter.op !in allowedOps(attr)) {
+                conditions += "1 = 0"
+                return@forEachIndexed
             }
-            if (assoc.joinClause.isNotBlank() && assoc.predicates.isNotEmpty()) {
-                orParts += assoc.predicates.map { "lower(${it.alias}.${it.field}) like :q" }
+            // phone=null: no value (or empty text); phone!=null: has one
+            if (filter.isNull) {
+                val empty = if (attr.javaType == String::class.java) " or $column = ''" else ""
+                conditions += if (filter.op == "!=") "not ($column is null$empty)" else "($column is null$empty)"
+                return@forEachIndexed
             }
-            if (orParts.isNotEmpty()) {
-                joinClause = assoc.joinClause
-                conditions += "(" + orParts.joinToString(" or ") + ")"
-                text = "%" + q.trim().lowercase() + "%"
+            // status!=shipped: whatever the same filter with = doesn't match, including rows with no value
+            val negate = filter.op == "!="
+            val f = if (negate) filter.copy(op = "=") else filter
+            val matched = mutableListOf<String>()
+            val filterRanks = if (negate) mutableListOf() else ranks
+            val filterRankParams = if (negate) mutableMapOf() else rankParams
+            when {
+                // createdAt=2026-02 is the whole month
+                AdminSearchQuery.isDate(attr.javaType) -> {
+                    val range = AdminSearchQuery.dateRange(f.value, attr.javaType)
+                    matched +=
+                        if (range == null) "1 = 0" else rangeCondition(column, f.op, range.first, range.second, false, param, params)
+                }
+
+                // A link given as text (product=noise) matches the label the list shows for it, like a text filter
+                value == null && isAssociation(attr) -> {
+                    val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, f)
+                    if (ranked.isEmpty()) {
+                        matched += "1 = 0"
+                    } else {
+                        val column = "x.${attr.name}.${registry.getByJavaType(attr.javaType)!!.idAttribute}"
+                        params[param] = ranked.keys.toList()
+                        matched += "$column in :$param"
+                        // Only the better ranks need their ids bound; the worst is the else
+                        val byRank = ranked.entries.groupBy({ it.value }, { it.key }).toSortedMap()
+                        val cases =
+                            byRank.entries.toList().dropLast(1).map { (rank, ids) ->
+                                filterRankParams["${param}r$rank"] = ids
+                                "when $column in :${param}r$rank then $rank"
+                            }
+                        // One rank for every match orders nothing, and a bare `order by 0` is read as a column position
+                        if (cases.isNotEmpty()) filterRanks += "case ${cases.joinToString(" ")} else ${byRank.lastKey()} end"
+                    }
+                }
+
+                // A value that can't be read as this field's type (e.g. id=abc) can't match anything
+                value == null -> {
+                    matched += "1 = 0"
+                }
+
+                isAssociation(attr) -> {
+                    val target = registry.getByJavaType(attr.javaType)!!
+                    params[param] = value
+                    matched += "x.${attr.name}.${target.idAttribute} = :$param"
+                }
+
+                // city=li: contains "li", exact matches first, then ones starting with it
+                attr.javaType == String::class.java && !f.fuzzy -> {
+                    val text = value as String
+                    val column = "lower(x.${attr.name})"
+                    params[param] = "%${likeEscape(text)}%"
+                    matched += "$column like :$param $LIKE_ESCAPE"
+                    filterRankParams["${param}e"] = text
+                    filterRankParams["${param}p"] = "${likeEscape(text)}%"
+                    filterRanks += "case when $column = :${param}e then 0 when $column like :${param}p $LIKE_ESCAPE then 1 else 2 end"
+                }
+
+                // city~li: has all its letters, in any order, so Milan matches too.
+                // Closer matches rank first: contains "li", then l…i in order, then any order.
+                attr.javaType == String::class.java -> {
+                    val text = value as String
+                    val column = "lower(x.${attr.name})"
+                    matched +=
+                        // One condition per distinct letter; the parser keeps the total within SQLite's limit
+                        text.toSet().mapIndexed { i, c ->
+                            params["${param}c$i"] = "%${likeEscape(c.toString())}%"
+                            "$column like :${param}c$i $LIKE_ESCAPE"
+                        }
+                    filterRankParams["${param}s"] = "%${likeEscape(text)}%"
+                    filterRankParams["${param}o"] = text.map { likeEscape(it.toString()) }.joinToString("%", "%", "%")
+                    filterRanks +=
+                        "case when $column like :${param}s $LIKE_ESCAPE then 0 when $column like :${param}o $LIKE_ESCAPE then 1 else 2 end"
+                }
+
+                value is Number -> {
+                    matched += rangeCondition(column, f.op, value, value, true, param, params)
+                }
+
+                else -> {
+                    params[param] = value
+                    matched += "$column = :$param"
+                }
+            }
+            val condition = matched.joinToString(" and ")
+            conditions += if (negate) "($column is null or not ($condition))" else condition
+        }
+
+        // Every word must be in some field, not all in the same one; a number also finds that id
+        group.words.forEachIndexed { w, word ->
+            val param = "${prefix}q$w"
+            val id = runCatching { convertId(word, desc.idType) }.getOrNull()?.takeIf { it is Number }
+            val orParts =
+                rootSearchableFields(desc).map { "lower(x.$it) like :$param $LIKE_ESCAPE" } +
+                    assoc.predicates.map { "lower(${it.alias}.${it.field}) like :$param $LIKE_ESCAPE" }
+            if (orParts.isNotEmpty()) params[param] = "%" + likeEscape(word.lowercase()) + "%"
+            if (id != null) params["${param}id"] = id
+            val parts = orParts + listOfNotNull(id?.let { "x.${desc.idAttribute} = :${param}id" })
+            // Nothing searchable means free text can't match
+            conditions += if (parts.isEmpty()) "1 = 0" else "(" + parts.joinToString(" or ") + ")"
+        }
+        return conditions
+    }
+
+    /** What in a search box query can't work as typed, as messages for the person searching. */
+    fun searchProblems(
+        desc: AdminEntityDescriptor,
+        q: String?,
+        fields: Collection<String>,
+    ): List<String> {
+        val problems =
+            AdminSearchQuery.unknownFields(q, fields).map { name ->
+                // "cust" -> customer: the typed letters, in order
+                val close = fields.firstOrNull { (AdminSearchQuery.fuzzyRank(it, name) ?: 2) <= 1 }
+                "There's no field \"$name\", so it was searched as text." + (close?.let { " Did you mean $it?" } ?: "")
+            }
+        val filters = AdminSearchQuery.parseGroups(q, fields).flatMap { it.filters }
+        val tooMany =
+            listOfNotNull(
+                "The search is too long, so only its first terms were searched.".takeIf { AdminSearchQuery.tooManyTerms(q) },
+            )
+        return problems + tooMany +
+            filters
+                .mapNotNull { filter ->
+                    val attr = desc.detailAttributes.firstOrNull { it.name == filter.field } ?: return@mapNotNull null
+                    val ops = allowedOps(attr)
+                    when {
+                        filter.op !in ops -> {
+                            "${filter.field} can't use ${filter.op}; it takes ${ops.joinToString(" ")}."
+                        }
+
+                        filter.isNull || isAssociation(attr) || attr.javaType == String::class.java -> {
+                            null
+                        }
+
+                        AdminSearchQuery.isDate(attr.javaType) -> {
+                            if (AdminSearchQuery.dateRange(filter.value, attr.javaType) != null) {
+                                null
+                            } else {
+                                "\"${filter.value}\" isn't a date for ${filter.field}. Try 2026-02-03, 2026-02 or 2026."
+                            }
+                        }
+
+                        runCatching { filterValue(attr, filter.value) }.getOrNull() != null -> {
+                            null
+                        }
+
+                        else -> {
+                            "\"${filter.value}\" isn't a valid ${filter.field}." +
+                                (searchValues(attr)?.let { " Try ${it.joinToString(", ")}." } ?: "")
+                        }
+                    }
+                }.distinct()
+    }
+
+    /** The values a filter on [attr] can take, when there are few: enum names, or yes/no. */
+    fun searchValues(attr: Attribute<*, *>): List<String>? =
+        when {
+            attr.javaType.isEnum -> attr.javaType.enumConstants.map { (it as Enum<*>).name.lowercase() }
+            attr.javaType == Boolean::class.javaObjectType || attr.javaType == Boolean::class.javaPrimitiveType -> listOf("yes", "no")
+            else -> null
+        }
+
+    /** [searchValues] for each of [fields] that has them, for the search box's suggestions. */
+    fun searchValues(
+        desc: AdminEntityDescriptor,
+        fields: Collection<String>,
+    ): Map<String, List<String>> =
+        fields
+            .mapNotNull { name ->
+                desc.detailAttributes
+                    .firstOrNull { it.name == name }
+                    ?.let(::searchValues)
+                    ?.let { name to it }
+            }.toMap()
+
+    /** The operators a filter on [attr] can use: comparisons for numbers and dates, ~ for text and links. */
+    fun allowedOps(attr: Attribute<*, *>): Set<String> =
+        when {
+            attr.javaType == String::class.java || isAssociation(attr) -> {
+                setOf("=", "!=", "~")
+            }
+
+            AdminSearchQuery.isDate(attr.javaType) || Number::class.java.isAssignableFrom(attr.javaType.kotlin.javaObjectType) -> {
+                setOf("=", "!=") + AdminSearchQuery.comparisons
+            }
+
+            else -> {
+                setOf("=", "!=")
             }
         }
-        val where = if (conditions.isEmpty()) "" else " where " + conditions.joinToString(" and ")
-        return SearchParts(joinClause = joinClause, whereClause = where, text = text, scopeParent = scope?.parent)
+
+    // The database side of AdminSearchQuery.compare
+    private fun rangeCondition(
+        column: String,
+        op: String,
+        start: Any,
+        end: Any,
+        point: Boolean,
+        param: String,
+        params: MutableMap<String, Any>,
+    ): String {
+        // Bind only what the condition uses; an unused parameter is an error
+        val s = { ":${param}s".also { params["${param}s"] = start } }
+        val e = { ":${param}e".also { params["${param}e"] = end } }
+        val belowEnd = { "$column ${if (point) "<=" else "<"} ${e()}" }
+        return when (op) {
+            ">" -> "not (${belowEnd()})"
+            ">=" -> "$column >= ${s()}"
+            "<" -> "$column < ${s()}"
+            "<=" -> belowEnd()
+            else -> "($column >= ${s()} and ${belowEnd()})"
+        }
+    }
+
+    /** Whether [linked] matches a link [filter]: by id when its value reads as one, else by its label. */
+    fun linkMatches(
+        linked: Any,
+        filter: AdminSearchQuery.Filter,
+    ): Boolean {
+        val target = registry.getByJavaType(linked.javaClass) ?: return false
+        val id = runCatching { convertId(filter.value, target.idType) }.getOrNull()
+        return if (id != null) getId(linked) == id else AdminSearchQuery.textRank(linked.toString(), filter) != null
+    }
+
+    // Labels come from toString(), which the database can't evaluate, so rank the linked rows here.
+    // ponytail: reads every row of the linked table; fine for admin-sized lookups, a label column if one gets big
+    private fun linkedIdsByLabel(
+        target: AdminEntityDescriptor,
+        filter: AdminSearchQuery.Filter,
+    ): Map<Any, Int> =
+        entityManager
+            .createQuery("select t from ${target.jpaName} t", target.javaType)
+            .resultList
+            .mapNotNull { row ->
+                val rank = AdminSearchQuery.textRank(row.toString(), filter) ?: return@mapNotNull null
+                getId(row)?.let { it to rank }
+            }.toMap()
+
+    private fun filterValue(
+        attr: Attribute<*, *>,
+        raw: String,
+    ): Any? {
+        val type = attr.javaType
+        return when {
+            isAssociation(attr) -> {
+                convertId(raw, registry.getByJavaType(type)!!.idType)
+            }
+
+            type == String::class.java -> {
+                raw.lowercase()
+            }
+
+            type.isEnum -> {
+                type.enumConstants.first { (it as Enum<*>).name.equals(raw, ignoreCase = true) }
+            }
+
+            // Lists show booleans as Yes/No, so accept those too
+            type == Boolean::class.javaObjectType || type == Boolean::class.javaPrimitiveType -> {
+                when (raw.lowercase()) {
+                    "true", "yes" -> true
+                    "false", "no" -> false
+                    else -> null
+                }
+            }
+
+            // A type the search can't read (e.g. an Instant) comes back as the raw text, which can't match it
+            else -> {
+                convertSimpleValue(attr, raw, isNullable = true)?.takeIf { type.kotlin.javaObjectType.isInstance(it) }
+            }
+        }
     }
 
     private fun rootSearchableFields(desc: AdminEntityDescriptor): Set<String> =
@@ -587,8 +916,7 @@ class AdminCrudService(
     }
 
     private fun Query.applySearch(search: SearchParts) {
-        search.text?.let { setParameter("q", it) }
-        search.scopeParent?.let { setParameter("scopeParent", it) }
+        search.params.forEach { (name, value) -> setParameter(name, value) }
     }
 
     private fun convertId(
@@ -604,6 +932,11 @@ class AdminCrudService(
         }
 }
 
+// LIKE treats % and _ as wildcards; escape them so city=% looks for a literal %
+private const val LIKE_ESCAPE = "escape '\\'"
+
+private fun likeEscape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
 private val temporalSortTypes: Set<Class<*>> =
     setOf(
         LocalDate::class.java,
@@ -614,8 +947,11 @@ private val temporalSortTypes: Set<Class<*>> =
 private data class SearchParts(
     val joinClause: String = "",
     val whereClause: String = "",
-    val text: String? = null,
-    val scopeParent: Any? = null,
+    val params: Map<String, Any> = emptyMap(),
+    // Order for best matches first, when the search has text filters
+    val rank: String? = null,
+    // Only set on a query that orders by [rank]
+    val rankParams: Map<String, Any> = emptyMap(),
 )
 
 /** Restricts a listing to rows whose [attribute] points at [parent], e.g. the reviews of one product. */
