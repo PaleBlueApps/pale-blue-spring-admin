@@ -32,8 +32,8 @@
         </div>
       </div>
 
-      <!-- overflow-visible so the search suggestions can extend past the card -->
-      <div class="module !overflow-visible">
+      <!-- overflow-visible so the search suggestions can extend past the card; the last part still clips to its rounded bottom -->
+      <div class="module !overflow-visible [&>:last-child]:overflow-hidden [&>:last-child]:rounded-b-[10px]">
         <form th:action="@{${listUrl}}" method="get" class="card-header">
           <input type="hidden" name="page" value="0" />
           <input type="hidden" name="sort" th:value="${sort}" th:if="${sort}" />
