@@ -317,6 +317,11 @@
         document.addEventListener("focusin", (e) => isAcInput(e.target) && search(e.target));
         document.addEventListener("input", (e) => {
           if (!isAcInput(e.target)) return;
+          // The shown matches are for the old text: arrows and Enter wait for the new ones
+          if (ac.input === e.target) {
+            ac.results = [];
+            ac.active = -1;
+          }
           clearTimeout(ac.timer);
           ac.timer = setTimeout(() => search(e.target), 200);
         });
@@ -339,7 +344,10 @@
           }
         });
         document.addEventListener("keydown", (e) => {
-          if (!isAcInput(e.target) || ac.input !== e.target) return;
+          if (!isAcInput(e.target)) return;
+          // Enter picks, never submits the form, even before any matches arrive
+          if (e.key === "Enter") e.preventDefault();
+          if (ac.input !== e.target) return;
           const n = ac.results.length;
           if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) {
             e.preventDefault();
@@ -347,8 +355,6 @@
             renderList();
             document.getElementById(acParts(e.target).list.id + "-" + ac.active)?.scrollIntoView({ block: "nearest" });
           } else if (e.key === "Enter") {
-            // Picking, not submitting the form
-            e.preventDefault();
             if (ac.active >= 0) pick(e.target, ac.results[ac.active]);
           } else if (e.key === "Escape") {
             e.preventDefault();
