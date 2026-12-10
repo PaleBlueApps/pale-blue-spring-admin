@@ -1,9 +1,11 @@
 package com.paleblueapps.springadmin.web
 
+import com.paleblueapps.springadmin.annotation.AdminInline
 import com.paleblueapps.springadmin.autoconfigure.AdminProperties
 import com.paleblueapps.springadmin.core.AdminCrudService
 import com.paleblueapps.springadmin.core.AdminEntityDescriptor
 import com.paleblueapps.springadmin.core.AdminEntityRegistry
+import com.paleblueapps.springadmin.core.AdminInlineRow
 import com.paleblueapps.springadmin.core.AdminListScope
 import com.paleblueapps.springadmin.core.AdminSearchQuery
 import com.paleblueapps.springadmin.core.DataPage
@@ -13,6 +15,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.Lob
 import jakarta.persistence.ManyToMany
 import jakarta.persistence.OneToMany
+import jakarta.persistence.PersistenceException
 import jakarta.persistence.metamodel.Attribute
 import org.springframework.beans.BeanWrapperImpl
 import org.springframework.http.HttpStatus
@@ -135,6 +138,7 @@ class AdminEntityController(
             desc = desc,
             editFields = buildEditFields(desc = desc, found = null, createMode = true),
             collectionTables = emptyList(),
+            inlines = buildInlineForms(desc, null),
             pageLabel = "New",
             formAction = "${props.basePath}/${desc.entityName}",
             submitLabel = "Create",
@@ -158,7 +162,8 @@ class AdminEntityController(
         val newUrl = "${props.basePath}/${desc.entityName}/new" + if (popup) "?_popup=1" else ""
 
         return try {
-            val created = crud.create(entity, lastValues(params).filterKeys { it != "_popup" })
+            val values = lastValues(params)
+            val created = crud.saveWithInlines(entity, null, parentValues(values), inlineRows(desc, values))
             val createdId =
                 crud.getId(created)?.toString()
                     ?: throw IllegalStateException("Could not determine the new ${desc.displayName} identifier.")
@@ -178,6 +183,9 @@ class AdminEntityController(
             "redirect:$newUrl"
         } catch (ex: IllegalStateException) {
             redirectAttributes.addFlashAttribute("error", ex.message ?: "Could not create ${desc.displayName}.")
+            "redirect:$newUrl"
+        } catch (ex: PersistenceException) {
+            redirectAttributes.addFlashAttribute("error", "Could not create ${desc.displayName}: ${databaseReason(ex)}")
             "redirect:$newUrl"
         }
     }
@@ -315,6 +323,7 @@ class AdminEntityController(
             desc = desc,
             editFields = editFields,
             collectionTables = collectionTables,
+            inlines = buildInlineForms(desc, found),
             pageLabel = id,
             formAction = "${props.basePath}/${desc.entityName}/$id",
             submitLabel = "Save",
@@ -337,11 +346,15 @@ class AdminEntityController(
         val desc = getDescriptorOr404(entity)
 
         return try {
-            crud.update(entity, id, lastValues(params))
+            val values = lastValues(params)
+            crud.saveWithInlines(entity, id, parentValues(values), inlineRows(desc, values))
             redirectAttributes.addFlashAttribute("message", "The ${desc.displayName} \"$id\" was saved successfully.")
             "redirect:${props.basePath}/${desc.entityName}/$id"
         } catch (ex: IllegalArgumentException) {
             redirectAttributes.addFlashAttribute("error", ex.message ?: "Could not save ${desc.displayName} \"$id\".")
+            "redirect:${props.basePath}/${desc.entityName}/$id"
+        } catch (ex: PersistenceException) {
+            redirectAttributes.addFlashAttribute("error", "Could not save ${desc.displayName} \"$id\": ${databaseReason(ex)}")
             "redirect:${props.basePath}/${desc.entityName}/$id"
         }
     }
@@ -454,6 +467,7 @@ class AdminEntityController(
         desc: AdminEntityDescriptor,
         editFields: List<Map<String, Any?>>,
         collectionTables: List<Map<String, Any?>>,
+        inlines: List<Map<String, Any?>>,
         pageLabel: String,
         formAction: String,
         submitLabel: String,
@@ -464,6 +478,7 @@ class AdminEntityController(
         model.addAttribute("descriptor", desc)
         model.addAttribute("editFields", editFields)
         model.addAttribute("collectionTables", collectionTables)
+        model.addAttribute("inlines", inlines)
         model.addAttribute("pageLabel", pageLabel)
         model.addAttribute("formAction", formAction)
         model.addAttribute("submitLabel", submitLabel)
@@ -500,7 +515,9 @@ class AdminEntityController(
         val declared =
             found.javaClass.declaredFields
                 .filter { field ->
-                    field.isAnnotationPresent(OneToMany::class.java) || field.isAnnotationPresent(ManyToMany::class.java)
+                    // Inline collections are edited in the form above instead
+                    (field.isAnnotationPresent(OneToMany::class.java) || field.isAnnotationPresent(ManyToMany::class.java)) &&
+                        !field.isAnnotationPresent(AdminInline::class.java)
                 }.mapNotNull { field ->
                     try {
                         field.isAccessible = true
@@ -702,7 +719,72 @@ class AdminEntityController(
         }
 
     // Checkboxes and optional selects post a hidden fallback first, so the real control's value is the last one
+    // What the database refused, e.g. "UNIQUE constraint failed: order_items.order_id, order_items.product_id"
+    private fun databaseReason(ex: Exception): String =
+        generateSequence(ex as Throwable) { it.cause }
+            .last()
+            .message
+            ?.substringAfterLast("(")
+            ?.removeSuffix(")")
+            ?: "the database refused the change."
+
     private fun lastValues(params: MultiValueMap<String, String>): Map<String, String> = params.mapValues { it.value.last() }
+
+    // The record's own fields; inline rows (items-0-product) and markers (_popup) are read separately
+    private fun parentValues(values: Map<String, String>) = values.filterKeys { '-' !in it && !it.startsWith("_") }
+
+    // Rows of each inline table, posted as items-0-product, with items-0-_id and items-0-_delete
+    private fun inlineRows(
+        desc: AdminEntityDescriptor,
+        values: Map<String, String>,
+    ): List<AdminInlineRow> =
+        registry.inlines(desc).flatMap { inline ->
+            val prefix = inline.name + "-"
+            values.keys
+                .filter { it.startsWith(prefix) }
+                .mapNotNull { it.removePrefix(prefix).substringBefore("-").toIntOrNull() }
+                .distinct()
+                .sorted()
+                .mapNotNull { i ->
+                    val fields = values.filterKeys { it.startsWith("$prefix$i-") }.mapKeys { it.key.removePrefix("$prefix$i-") }
+                    val id = fields["_id"]?.takeIf { it.isNotBlank() }
+                    val rowValues = fields.filterKeys { !it.startsWith("_") && it != inline.relation.attribute }
+                    // A blank row left alone is skipped, like Django's unchanged extra forms
+                    if (id == null && rowValues.values.all { it.isBlank() || it == "false" }) return@mapNotNull null
+                    AdminInlineRow(inline, id, fields["_delete"] == "true", rowValues)
+                }
+        }
+
+    // Each inline table: its columns, the record's rows, and blank rows for new ones
+    private fun buildInlineForms(
+        desc: AdminEntityDescriptor,
+        found: Any?,
+    ): List<Map<String, Any?>> =
+        registry.inlines(desc).map { inline ->
+            val child = inline.relation.source
+
+            // The link back to this record is implied, a generated id isn't typed in, and computed values can't be edited.
+            // ponytail: each row loads its own select options; share them if inlines get long
+            fun fields(row: Any?) =
+                buildEditFields(child, row, createMode = row == null).filterNot { field ->
+                    field["name"] == inline.relation.attribute ||
+                        (field["name"] == child.idAttribute && child.idGenerated) ||
+                        field["name"] in child.computedFields
+                }
+            val blank = fields(null)
+            val existing = found?.let { crud.listReferencing(inline.relation, it) }.orEmpty()
+            mapOf(
+                "prefix" to inline.name,
+                "title" to AdminLabels.of(inline.name),
+                // "Order item", in "+ Add another Order item"
+                "itemName" to AdminLabels.of(child.entityName).let { it.first() + it.drop(1).lowercase() },
+                "columns" to blank,
+                "rows" to
+                    existing.map { mapOf("id" to crud.getId(it)?.toString(), "fields" to fields(it)) } +
+                    List(inline.extra) { mapOf("id" to null, "fields" to blank) },
+                "blank" to blank,
+            )
+        }
 
     private fun inputDateTime(value: LocalDateTime): String = value.truncatedTo(ChronoUnit.MILLIS).toString()
 
