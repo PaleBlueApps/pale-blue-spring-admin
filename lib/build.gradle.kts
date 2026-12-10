@@ -41,6 +41,8 @@ dependencies {
     implementation(libs.spring.boot.starter.thymeleaf)
 
     compileOnly(libs.spring.boot.starter.data.jpa)
+    // Secures the admin when the app has Spring Security
+    compileOnly(libs.spring.boot.starter.security)
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactor)

@@ -28,3 +28,7 @@ spring:
       pagination:
         default-size: 25
         max-size: 200
+      # The demo's login; a real app reads these from the environment
+      security:
+        username: ${ADMIN_USERNAME:admin}
+        password: ${ADMIN_PASSWORD:admin}

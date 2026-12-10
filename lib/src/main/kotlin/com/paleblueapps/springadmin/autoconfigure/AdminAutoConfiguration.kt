@@ -14,6 +14,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.ComponentScan
 import org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor
+import org.springframework.util.ClassUtils
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 
@@ -28,7 +29,17 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
     matchIfMissing = true,
 )
 @ComponentScan(basePackages = ["com.paleblueapps.springadmin"])
-class AdminAutoConfiguration {
+class AdminAutoConfiguration(
+    props: AdminProperties,
+) {
+    init {
+        // Secured by default: without Spring Security there's nothing to log in with
+        check(!props.security.enabled || ClassUtils.isPresent("org.springframework.security.web.SecurityFilterChain", null)) {
+            "Spring Admin needs Spring Security to protect its pages: add spring-boot-starter-security, " +
+                "or set spring.data.admin.security.enabled=false to secure them yourself."
+        }
+    }
+
     @Bean
     fun adminEntityRegistry(entityManager: EntityManager): AdminEntityRegistry = AdminEntityRegistry(entityManager)
 

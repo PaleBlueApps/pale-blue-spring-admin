@@ -1,0 +1,76 @@
+package com.paleblueapps.springadmin.autoconfigure
+
+import org.springframework.boot.autoconfigure.AutoConfiguration
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
+import org.springframework.context.annotation.Bean
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
+import org.springframework.security.authentication.ProviderManager
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider
+import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.core.userdetails.User
+import org.springframework.security.provisioning.InMemoryUserDetailsManager
+import org.springframework.security.web.SecurityFilterChain
+
+/**
+ * Logs in to the admin with the user from `spring.data.admin.security`, on the admin's own login page.
+ * An app with its own `adminSecurityFilterChain` bean (SSO, its own users) replaces this.
+ *
+ * After Spring Boot's own web security, so an app relying on Boot's default chain keeps it for its other pages.
+ */
+@AutoConfiguration(
+    afterName = [
+        "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration",
+        "org.springframework.boot.security.autoconfigure.actuate.web.servlet.ManagementWebSecurityAutoConfiguration",
+    ],
+)
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@ConditionalOnClass(SecurityFilterChain::class, HttpSecurity::class)
+@ConditionalOnProperty(prefix = "spring.data.admin", name = ["enabled"], havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "spring.data.admin.security", name = ["enabled"], havingValue = "true", matchIfMissing = true)
+class AdminSecurityAutoConfiguration {
+    @Bean
+    @ConditionalOnMissingBean(name = ["adminSecurityFilterChain"])
+    // Before the app's catch-all chains, which would otherwise claim the admin's pages
+    @Order(Ordered.HIGHEST_PRECEDENCE + 10)
+    fun adminSecurityFilterChain(
+        http: HttpSecurity,
+        props: AdminProperties,
+    ): SecurityFilterChain {
+        val base = props.basePath.trimEnd('/')
+        val security = props.security
+        val username = security.username?.takeIf { it.isNotBlank() }
+        val password = security.password?.takeIf { it.isNotBlank() }
+        check(username != null && password != null) {
+            "Spring Admin needs a login: set spring.data.admin.security.username and password, " +
+                "or define your own SecurityFilterChain bean named adminSecurityFilterChain."
+        }
+        val user =
+            User
+                .withUsername(username)
+                // A password without an {id} prefix is plain text
+                .password(if (password.startsWith("{")) password else "{noop}$password")
+                .roles(security.role)
+                .build()
+        http
+            .securityMatcher(base, "$base/**")
+            .authorizeHttpRequests {
+                it
+                    .requestMatchers("$base/login")
+                    .permitAll()
+                    .anyRequest()
+                    .hasRole(security.role)
+            }.formLogin {
+                it
+                    .loginPage("$base/login")
+                    .defaultSuccessUrl(base, false)
+                    .failureUrl("$base/login?error")
+            }.logout { it.logoutUrl("$base/logout").logoutSuccessUrl("$base/login?logout") }
+            // Only the admin user: no falling through to the app's own users. CSRF stays on (the forms send the token).
+            .authenticationManager(ProviderManager(DaoAuthenticationProvider(InMemoryUserDetailsManager(user))))
+        return http.build()
+    }
+}
