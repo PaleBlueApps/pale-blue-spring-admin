@@ -184,8 +184,9 @@ class AdminCrudService(
         values: Map<String, String>,
     ): Any {
         val desc = findDescriptorOrThrow(entityKey)
-        val existing = findById(entityKey, idValue)
-            ?: throw IllegalArgumentException("${desc.displayName} \"$idValue\" does not exist.")
+        val existing =
+            findById(entityKey, idValue)
+                ?: throw IllegalArgumentException("${desc.displayName} \"$idValue\" does not exist.")
         val constructor =
             desc.javaType.kotlin.primaryConstructor
                 ?: throw IllegalStateException("${desc.displayName} must declare a primary constructor to support editing.")
@@ -240,15 +241,18 @@ class AdminCrudService(
         dir: String?,
     ): List<Any> {
         if (sort.isNullOrBlank()) return items
-        val comparator = Comparator<Any> { left, right ->
-            compareNullableValues(
-                readFieldValue(left, sort),
-                readFieldValue(right, sort)
-            )
+        val comparator =
+            Comparator<Any> { left, right ->
+                compareNullableValues(
+                    readFieldValue(left, sort),
+                    readFieldValue(right, sort),
+                )
+            }
+        return if (dir.equals("desc", ignoreCase = true)) {
+            items.sortedWith(comparator.reversed())
+        } else {
+            items.sortedWith(comparator)
         }
-        return if (dir.equals("desc", ignoreCase = true)) items.sortedWith(comparator.reversed()) else items.sortedWith(
-            comparator
-        )
     }
 
     private fun paginate(
@@ -296,13 +300,24 @@ class AdminCrudService(
             val name = parameter.name ?: return@forEach
             val attribute = attributesByName[name]
             val currentValue = existing?.let { readFieldValue(it, name) }
+            val usesConstructorDefault =
+                existing == null && name != desc.idAttribute && shouldUseConstructorDefault(parameter, values[name])
 
             when {
-                existing != null && name == desc.idAttribute -> args[parameter] = currentValue
-                existing == null && name == desc.idAttribute && desc.idGenerated -> Unit
+                existing != null && name == desc.idAttribute -> {
+                    args[parameter] = currentValue
+                }
+
+                existing == null && name == desc.idAttribute && desc.idGenerated -> {
+                    Unit
+                }
+
                 attribute == null -> {
                     when {
-                        existing != null -> args[parameter] = currentValue
+                        existing != null -> {
+                            args[parameter] = currentValue
+                        }
+
                         !parameter.isOptional && !parameter.type.isMarkedNullable -> {
                             throw IllegalStateException(
                                 "${desc.displayName} cannot be created because $name is not exposed in the admin form.",
@@ -311,18 +326,18 @@ class AdminCrudService(
                     }
                 }
 
-                existing == null && name != desc.idAttribute && shouldUseConstructorDefault(
-                    parameter,
-                    values[name]
-                ) -> Unit
+                usesConstructorDefault -> {
+                    Unit
+                }
 
                 isAssociation(attribute) -> {
-                    val resolved = resolveAssociationValue(
-                        attribute,
-                        values[name],
-                        parameter.isOptional,
-                        parameter.type.isMarkedNullable
-                    )
+                    val resolved =
+                        resolveAssociationValue(
+                            attribute,
+                            values[name],
+                            parameter.isOptional,
+                            parameter.type.isMarkedNullable,
+                        )
                     if (existing != null || resolved != null || !parameter.isOptional) {
                         args[parameter] = resolved
                     }
@@ -399,7 +414,7 @@ class AdminCrudService(
             when (attr.persistentAttributeType) {
                 Attribute.PersistentAttributeType.MANY_TO_ONE,
                 Attribute.PersistentAttributeType.ONE_TO_ONE,
-                    -> {
+                -> {
                     val alias = "j_${attr.name}"
                     if (joinedAliases.add(alias)) {
                         joinBuilder.append(" left join x.${attr.name} $alias")
@@ -415,7 +430,9 @@ class AdminCrudService(
                     targetFields.forEach { field -> predicates += AssocPredicate(alias, field) }
                 }
 
-                else -> Unit
+                else -> {
+                    Unit
+                }
             }
         }
 
@@ -430,10 +447,10 @@ class AdminCrudService(
 
     private fun isAssociation(attr: Attribute<*, *>): Boolean =
         attr.persistentAttributeType in
-                setOf(
-                    Attribute.PersistentAttributeType.MANY_TO_ONE,
-                    Attribute.PersistentAttributeType.ONE_TO_ONE,
-                )
+            setOf(
+                Attribute.PersistentAttributeType.MANY_TO_ONE,
+                Attribute.PersistentAttributeType.ONE_TO_ONE,
+            )
 
     private fun resolveAssociationValue(
         attr: Attribute<*, *>,
@@ -483,13 +500,7 @@ class AdminCrudService(
                 LocalDateTime::class -> LocalDateTime.parse(normalized)
                 OffsetDateTime::class -> OffsetDateTime.parse(normalized)
                 UUID::class -> UUID.fromString(normalized)
-                else -> {
-                    if (attr.javaType.isEnum) {
-                        enumValue(attr.javaType.kotlin, normalized)
-                    } else {
-                        rawValue
-                    }
-                }
+                else -> if (attr.javaType.isEnum) enumValue(attr.javaType.kotlin, normalized) else rawValue
             }
         } catch (ex: Exception) {
             throw IllegalArgumentException("Invalid value for ${attr.name}: $rawValue")
@@ -546,11 +557,12 @@ class AdminCrudService(
         }
 }
 
-private val temporalSortTypes: Set<Class<*>> = setOf(
-    LocalDate::class.java,
-    LocalDateTime::class.java,
-    OffsetDateTime::class.java,
-)
+private val temporalSortTypes: Set<Class<*>> =
+    setOf(
+        LocalDate::class.java,
+        LocalDateTime::class.java,
+        OffsetDateTime::class.java,
+    )
 
 private data class SearchParts(
     val joinClause: String = "",
