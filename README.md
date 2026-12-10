@@ -89,8 +89,10 @@ import com.paleblueapps.springadmin.annotation.AdminComputedField
 
 @Entity
 class User(
-    val firstName: String,
-    val lastName: String
+    @Id @GeneratedValue
+    var id: Long? = null,
+    var firstName: String,
+    var lastName: String,
 ) {
     @AdminComputedField("Full Name")
     fun getFullName(): String = "$firstName $lastName"

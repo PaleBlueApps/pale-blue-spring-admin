@@ -3,7 +3,10 @@ package com.paleblueapps.springadmin.core
 import com.paleblueapps.springadmin.annotation.AdminComputedField
 import jakarta.persistence.EntityManager
 import jakarta.persistence.GeneratedValue
+import jakarta.persistence.ManyToMany
+import jakarta.persistence.OneToMany
 import jakarta.persistence.metamodel.Attribute
+import java.lang.reflect.AnnotatedElement
 import java.util.Locale
 
 class AdminEntityRegistry(
@@ -26,6 +29,38 @@ class AdminEntityRegistry(
         entitiesByKey.values.find {
             it.javaType.isAssignableFrom(type) || type.isAssignableFrom(it.javaType)
         }
+
+    /**
+     * Entities that reference [target] through a singular association (MANY_TO_ONE / ONE_TO_ONE)
+     * which [target] does not already expose as a `mappedBy` collection.
+     * E.g. `UserRole.user` shows up for `User` even though `User` has no `userRoles` field.
+     */
+    fun inverseRelations(target: AdminEntityDescriptor): List<AdminInverseRelation> {
+        val alreadyMapped =
+            entityManager.metamodel
+                .entity(target.javaType)
+                .pluralAttributes
+                .mapNotNull { plural ->
+                    val member = plural.javaMember as? AnnotatedElement ?: return@mapNotNull null
+                    val mappedBy =
+                        member.getAnnotation(OneToMany::class.java)?.mappedBy
+                            ?: member.getAnnotation(ManyToMany::class.java)?.mappedBy
+                    mappedBy?.takeIf { it.isNotBlank() }?.let { plural.elementType.javaType to it }
+                }.toSet()
+
+        return all().flatMap { source ->
+            source.detailAttributes
+                .filter { attr ->
+                    attr.persistentAttributeType in
+                        setOf(
+                            Attribute.PersistentAttributeType.MANY_TO_ONE,
+                            Attribute.PersistentAttributeType.ONE_TO_ONE,
+                        ) &&
+                        attr.javaType.isAssignableFrom(target.javaType) &&
+                        (source.javaType to attr.name) !in alreadyMapped
+                }.map { attr -> AdminInverseRelation(source = source, attribute = attr.name) }
+        }
+    }
 
     private fun discoverEntities(): Map<String, AdminEntityDescriptor> =
         mutableMapOf<String, AdminEntityDescriptor>()
@@ -101,4 +136,12 @@ class AdminEntityRegistry(
                     put(key, desc)
                 }
             }.toMap()
+}
+
+data class AdminInverseRelation(
+    val source: AdminEntityDescriptor,
+    val attribute: String,
+) {
+    // Used as the `{rel}` path segment, e.g. "userRole.user"
+    val key: String get() = "${source.entityName}.$attribute"
 }

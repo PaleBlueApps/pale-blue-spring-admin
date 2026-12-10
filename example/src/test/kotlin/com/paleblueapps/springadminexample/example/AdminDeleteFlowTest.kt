@@ -23,26 +23,26 @@ class AdminDeleteFlowTest(
     @Test
     fun `delete confirmation shows selected object details`() {
         mockMvc
-            .get("/admin/user/1/delete")
+            .get("/admin/customer/1/delete")
             .andExpect {
                 status { isOk() }
-                content { string(Matchers.containsString("Are you sure you want to delete the following User?")) }
-                content { string(Matchers.containsString("john_doe")) }
+                content { string(Matchers.containsString("Are you sure you want to delete the following Customer?")) }
+                content { string(Matchers.containsString("Olivia Bennett")) }
             }
     }
 
     @Test
     fun `delete confirmation removes object and redirects to list`() {
         mockMvc
-            .post("/admin/user/12/delete")
+            .post("/admin/customer/15/delete")
             .andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user")
-                flash { attribute("message", "The User \"12\" was deleted successfully.") }
+                redirectedUrl("/admin/customer")
+                flash { attribute("message", "The Customer \"15\" was deleted successfully.") }
             }
 
         mockMvc
-            .get("/admin/user/12")
+            .get("/admin/customer/15")
             .andExpect {
                 status { isNotFound() }
             }
@@ -51,23 +51,23 @@ class AdminDeleteFlowTest(
     @Test
     fun `delete handles already missing objects gracefully`() {
         mockMvc
-            .post("/admin/user/999/delete")
+            .post("/admin/customer/999/delete")
             .andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user")
-                flash { attribute("error", "The User \"999\" no longer exists.") }
+                redirectedUrl("/admin/customer")
+                flash { attribute("error", "The Customer \"999\" no longer exists.") }
             }
     }
 
     @Test
     fun `bulk action redirects to delete confirmation with selected ids`() {
         mockMvc
-            .post("/admin/user/actions") {
+            .post("/admin/customer/actions") {
                 param("action", "delete")
                 param("selectedIds", "1", "2")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user/delete")
+                redirectedUrl("/admin/customer/delete")
                 flash { attribute("selectedIds", listOf("1", "2")) }
             }
     }
@@ -75,39 +75,39 @@ class AdminDeleteFlowTest(
     @Test
     fun `bulk delete confirmation shows selected objects`() {
         mockMvc
-            .get("/admin/user/delete") {
+            .get("/admin/customer/delete") {
                 flashAttrs = linkedMapOf("selectedIds" to listOf("1", "2"))
             }.andExpect {
                 status { isOk() }
                 content { string(Matchers.containsString("Delete")) }
-                content { string(Matchers.containsString("john_doe")) }
-                content { string(Matchers.containsString("alice_smith")) }
+                content { string(Matchers.containsString("Olivia Bennett")) }
+                content { string(Matchers.containsString("Liam Carter")) }
             }
     }
 
     @Test
     fun `bulk delete removes selected objects and reports result`() {
         mockMvc
-            .post("/admin/user/delete") {
+            .post("/admin/customer/delete") {
                 params =
                     LinkedMultiValueMap<String, String>().apply {
-                        add("selectedIds", "10")
-                        add("selectedIds", "11")
+                        add("selectedIds", "13")
+                        add("selectedIds", "14")
                     }
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user")
-                flash { attribute("message", "Successfully deleted 2 user records.") }
+                redirectedUrl("/admin/customer")
+                flash { attribute("message", "Successfully deleted 2 customer records.") }
             }
 
         mockMvc
-            .get("/admin/user/10")
+            .get("/admin/customer/13")
             .andExpect {
                 status { isNotFound() }
             }
 
         mockMvc
-            .get("/admin/user/11")
+            .get("/admin/customer/14")
             .andExpect {
                 status { isNotFound() }
             }
@@ -116,11 +116,11 @@ class AdminDeleteFlowTest(
     @Test
     fun `bulk action requires selection`() {
         mockMvc
-            .post("/admin/user/actions") {
+            .post("/admin/customer/actions") {
                 param("action", "delete")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user")
+                redirectedUrl("/admin/customer")
                 flash { attribute("error", "Items must be selected in order to perform actions on them. No items have been changed.") }
             }
     }
@@ -128,14 +128,14 @@ class AdminDeleteFlowTest(
     @Test
     fun `bulk action can target all matching records across pages`() {
         mockMvc
-            .post("/admin/user/actions") {
+            .post("/admin/customer/actions") {
                 param("action", "delete")
                 param("selectAllMatching", "true")
-                param("q", "example.com")
+                param("q", "example.net")
             }.andExpect {
                 status { is3xxRedirection() }
-                redirectedUrl("/admin/user/delete")
-                flash { attribute("selectedIds", listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12")) }
+                redirectedUrl("/admin/customer/delete")
+                flash { attribute("selectedIds", listOf("3", "9", "12")) }
             }
     }
 

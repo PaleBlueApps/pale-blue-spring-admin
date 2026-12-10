@@ -4,6 +4,8 @@ import com.paleblueapps.springadmin.autoconfigure.AdminProperties
 import com.paleblueapps.springadmin.core.AdminCrudService
 import com.paleblueapps.springadmin.core.AdminEntityDescriptor
 import com.paleblueapps.springadmin.core.AdminEntityRegistry
+import com.paleblueapps.springadmin.core.AdminListScope
+import com.paleblueapps.springadmin.core.DataPage
 import com.paleblueapps.springadmin.core.PaginationInfo
 import jakarta.persistence.Column
 import jakarta.persistence.JoinColumn
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
+import org.springframework.web.util.UriUtils
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -62,6 +65,7 @@ class AdminEntityController(
         model.addAttribute("title", props.ui.title)
         model.addAttribute("basePath", props.basePath)
         model.addAttribute("entities", registry.all())
+        model.addAttribute("labels", AdminLabels)
     }
 
     // endregion
@@ -275,7 +279,7 @@ class AdminEntityController(
     ): String {
         val desc = getDescriptorOr404(entity)
         val found = crud.findById(entity, id) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
-        val collectionTables = buildCollectionPreviews(found)
+        val collectionTables = buildCollectionPreviews(desc, found)
         val editFields = buildEditFields(desc = desc, found = found, createMode = false)
 
         addCommonUiContext(model)
@@ -380,7 +384,7 @@ class AdminEntityController(
 
                     mapOf(
                         "name" to attr.name,
-                        "label" to humanize(attr.name),
+                        "label" to AdminLabels.of(attr.name),
                         "inputType" to inputTypeFor(attr),
                         "value" to formatValue(attr, value),
                         "required" to isFieldRequired(attr, desc, createMode),
@@ -402,7 +406,7 @@ class AdminEntityController(
                     }
                 mapOf(
                     "name" to name,
-                    "label" to humanize(name),
+                    "label" to AdminLabels.of(name),
                     "inputType" to "text",
                     "value" to value?.toString(),
                     "required" to false,
@@ -460,67 +464,111 @@ class AdminEntityController(
             else -> isRequired(attr)
         }
 
-    private fun buildCollectionPreviews(found: Any): List<Map<String, Any?>> {
-        val collectionTables: MutableList<Map<String, Any?>> = mutableListOf()
-        found.javaClass.declaredFields
-            .filter { field ->
-                field.isAnnotationPresent(OneToMany::class.java) || field.isAnnotationPresent(ManyToMany::class.java)
-            }.forEach { field ->
-                try {
-                    field.isAccessible = true
-                    val raw = field.get(found)
-
-                    var sampleElem: Any? = null
-                    var totalCount = 0
-                    if (raw is Iterable<*>) {
-                        for (elem in raw) {
-                            if (elem != null) {
-                                sampleElem = elem
-                                break
-                            }
-                        }
-                        totalCount = (raw as? Collection<*>)?.size ?: raw.count { true }
-                    }
-
-                    val targetDesc = if (sampleElem != null) registry.getByJavaType(sampleElem.javaClass) else null
-                    val attributeTitles: List<String> = targetDesc?.attributes?.map { it.name } ?: emptyList()
-
-                    val maxRows = props.pagination.defaultSize
-                    val rows: MutableList<List<Any?>> = mutableListOf()
-                    val rowIds: MutableList<Any?> = mutableListOf()
-                    if (raw is Iterable<*>) {
-                        var i = 0
-                        for (elem in raw) {
-                            if (elem == null) continue
-                            if (i >= maxRows) break
-                            val row =
-                                attributeTitles.map { attrName ->
-                                    readPropertyValue(elem, attrName)
-                                }
-                            rows += row
-                            rowIds += crud.getId(elem)
-                            i++
-                        }
-                    }
-
-                    collectionTables +=
-                        mapOf(
-                            "name" to field.name,
-                            "targetEntity" to (targetDesc?.entityName ?: ""),
-                            "targetDisplayName" to (targetDesc?.displayName ?: field.name),
-                            "attributeTitles" to attributeTitles,
-                            "rows" to rows,
-                            "rowIds" to rowIds,
-                            "totalCount" to totalCount,
-                            "limited" to (totalCount > rows.size),
-                            "previewLimit" to maxRows,
+    private fun buildCollectionPreviews(
+        desc: AdminEntityDescriptor,
+        found: Any,
+    ): List<Map<String, Any?>> {
+        val maxRows = props.pagination.defaultSize
+        val declared =
+            found.javaClass.declaredFields
+                .filter { field ->
+                    field.isAnnotationPresent(OneToMany::class.java) || field.isAnnotationPresent(ManyToMany::class.java)
+                }.mapNotNull { field ->
+                    try {
+                        field.isAccessible = true
+                        val raw = field.get(found)
+                        val items = (raw as? Iterable<*>)?.filterNotNull().orEmpty()
+                        val targetDesc = items.firstOrNull()?.let { registry.getByJavaType(it.javaClass) }
+                        collectionPreview(
+                            name = field.name,
+                            title = field.name,
+                            subtitle = "/ " + (targetDesc?.displayName ?: field.name),
+                            targetDesc = targetDesc,
+                            backReference = mappedByOf(field),
+                            items = items.take(maxRows),
+                            totalCount = items.size.toLong(),
+                            maxRows = maxRows,
                         )
+                    } catch (_: Exception) {
+                        null // ignore individual relation failures
+                    }
+                }
+
+        val inverse =
+            registry.inverseRelations(desc).mapNotNull { relation ->
+                try {
+                    val items = crud.listReferencing(relation, found, maxRows)
+                    val total = crud.countReferencing(relation, found)
+                    collectionPreview(
+                        name = relation.key,
+                        title = relation.source.displayName,
+                        subtitle = "· " + relation.attribute,
+                        targetDesc = relation.source,
+                        backReference = relation.attribute,
+                        items = items,
+                        totalCount = total,
+                        maxRows = maxRows,
+                    )
                 } catch (_: Exception) {
-                    // ignore individual relation failures
+                    null
                 }
             }
-        return collectionTables
+
+        return declared + inverse
     }
+
+    private fun collectionPreview(
+        name: String,
+        title: String,
+        subtitle: String,
+        targetDesc: AdminEntityDescriptor?,
+        backReference: String?,
+        items: List<Any>,
+        totalCount: Long,
+        maxRows: Int,
+    ): Map<String, Any?> {
+        val attributeTitles: List<String> =
+            targetDesc?.let { it.attributes.map { a -> a.name } + associationColumns(it, backReference) } ?: emptyList()
+        return mapOf(
+            "name" to name,
+            "title" to title,
+            "subtitle" to subtitle,
+            "targetEntity" to (targetDesc?.entityName ?: ""),
+            "targetDisplayName" to (targetDesc?.displayName ?: name),
+            "attributeTitles" to attributeTitles,
+            "rows" to items.map { elem -> attributeTitles.map { readPropertyValue(elem, it) } },
+            "cellLinks" to buildCellLinks(attributeTitles, items),
+            "rowIds" to items.map { crud.getId(it) },
+            "totalCount" to totalCount,
+            "limited" to (totalCount > items.size),
+            "previewLimit" to maxRows,
+        )
+    }
+
+    // Singular associations (e.g. UserRole.role) shown as columns, minus the one pointing back at the parent.
+    private fun associationColumns(
+        desc: AdminEntityDescriptor,
+        backReference: String?,
+    ): List<String> = desc.detailAttributes.filter { isAssociation(it) && it.name != backReference }.map { it.name }
+
+    // Per-cell link to the referenced entity's detail page, or null for plain values.
+    private fun buildCellLinks(
+        attributeTitles: List<String>,
+        items: List<Any>,
+    ): List<List<String?>> =
+        items.map { elem ->
+            attributeTitles.map { attr ->
+                val value = readPropertyValue(elem, attr) ?: return@map null
+                val valueDesc = registry.getByJavaType(value.javaClass) ?: return@map null
+                crud.getId(value)?.let {
+                    "${props.basePath}/${valueDesc.entityName}/" + UriUtils.encodePathSegment(it.toString(), Charsets.UTF_8)
+                }
+            }
+        }
+
+    private fun mappedByOf(field: java.lang.reflect.Field): String? =
+        (field.getAnnotation(OneToMany::class.java)?.mappedBy ?: field.getAnnotation(ManyToMany::class.java)?.mappedBy)
+            ?.takeIf { it.isNotBlank() }
 
     private fun readFieldValue(
         target: Any,
@@ -639,12 +687,6 @@ class AdminEntityController(
                 ?.contains("TEXT", ignoreCase = true) == true
     }
 
-    private fun humanize(name: String): String =
-        name
-            .replace(Regex("([a-z])([A-Z])"), "$1 $2")
-            .replace('_', ' ')
-            .replaceFirstChar { it.uppercase() }
-
     private fun buildBulkDeleteMessage(
         displayName: String,
         deletedCount: Int,
@@ -699,16 +741,42 @@ class AdminEntityController(
         val parent = crud.findById(entity, id) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
         val pageSize = computePageSize(size)
 
-        val items = loadRelationItems(parent, rel)
-        val targetDesc = determineTargetDescriptor(items)
-        val attributeTitles = targetDesc.attributes.map { it.name } + targetDesc.computedFields.keys
+        val inverse = registry.inverseRelations(parentDesc).find { it.key == rel }
+        // Rows pointing at the parent can be many, so page them in the database when the sort allows it.
+        // ponytail: sorting by a linked or computed column still loads every row; move it into the query if that gets slow
+        val pageInDb = inverse != null && (sort.isNullOrBlank() || inverse.source.attributes.any { it.name == sort })
+        val items =
+            when {
+                pageInDb -> emptyList()
+                inverse != null -> crud.listReferencing(inverse, parent)
+                else -> loadRelationItems(parent, rel)
+            }
+        val targetDesc = inverse?.source ?: determineTargetDescriptor(items)
+        val backReference =
+            inverse?.attribute
+                ?: generateSequence<Class<*>>(parent.javaClass) { it.superclass }
+                    .firstNotNullOfOrNull { cls -> cls.declaredFields.find { it.name == rel } }
+                    ?.let(::mappedByOf)
+        val attributeTitles =
+            targetDesc.attributes.map { it.name } + associationColumns(targetDesc, backReference) + targetDesc.computedFields.keys
 
-        val filtered = filterItems(items, attributeTitles, q, targetDesc)
-        val sorted = sortItems(filtered, sort, dir, attributeTitles, targetDesc)
-        val dataPage = paginate(sorted, page, pageSize)
+        val dataPage: DataPage<Any>
+        val allRowIds: List<Any?>
+        if (pageInDb) {
+            val scope = AdminListScope(inverse!!.attribute, parent)
+            // Default to id order so pages stay stable, as the unpaged query did
+            val dbSort = sort?.takeIf { it.isNotBlank() } ?: targetDesc.idAttribute
+            dataPage = crud.list(targetDesc.entityName, page, pageSize, dbSort, dir, q, scope)
+            allRowIds = crud.listIds(targetDesc.entityName, dbSort, dir, q, scope)
+        } else {
+            val filtered = filterItems(items, attributeTitles, q, targetDesc)
+            val sorted = sortItems(filtered, sort, dir, attributeTitles, targetDesc)
+            dataPage = paginate(sorted, page, pageSize)
+            allRowIds = buildRowIds(sorted)
+        }
         val rows = buildRows(attributeTitles, dataPage.content, targetDesc)
         val rowIds = buildRowIds(dataPage.content)
-        val allRowIds = buildRowIds(sorted)
+        val cellLinks = buildCellLinks(attributeTitles, dataPage.content)
 
         val listBaseUrl = props.basePath + "/" + parentDesc.entityName + "/" + id + "/rel/" + rel
         val paginationInfo = PaginationInfo.from(dataPage)
@@ -716,7 +784,8 @@ class AdminEntityController(
         addCommonUiContext(model)
         model.addAttribute("parentDescriptor", parentDesc)
         model.addAttribute("descriptor", targetDesc)
-        model.addAttribute("relName", rel)
+        model.addAttribute("relName", inverse?.attribute ?: rel)
+        model.addAttribute("cellLinks", cellLinks)
         model.addAttribute("attributeTitles", attributeTitles)
         model.addAttribute("rows", rows)
         model.addAttribute("rowIds", rowIds)
@@ -763,7 +832,12 @@ class AdminEntityController(
                 val idMatch = idVal?.contains(qlc) == true
                 val fieldMatch =
                     attributeTitles.any { an ->
-                        (readAttributeValue(elem, an, desc) as? String)?.lowercase()?.contains(qlc) == true
+                        // Text columns, plus linked records by the label their column shows
+                        when (val value = readAttributeValue(elem, an, desc)) {
+                            is String -> value
+                            null -> null
+                            else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
+                        }?.lowercase()?.contains(qlc) == true
                     }
                 idMatch || fieldMatch
             } catch (_: Exception) {
@@ -793,12 +867,13 @@ class AdminEntityController(
         items: List<Any>,
         page: Int,
         pageSize: Int,
-    ): com.paleblueapps.springadmin.core.DataPage<Any> {
+    ): DataPage<Any> {
         val total = items.size
-        val from = (page.coerceAtLeast(0) * pageSize).coerceAtMost(total)
+        // Long math so a huge ?page= can't overflow into a negative offset
+        val from = (page.coerceAtLeast(0).toLong() * pageSize).coerceAtMost(total.toLong()).toInt()
         val to = (from + pageSize).coerceAtMost(total)
         val pageContent = items.subList(from, to)
-        return com.paleblueapps.springadmin.core.DataPage(
+        return DataPage(
             content = pageContent,
             page = page,
             size = pageSize,
