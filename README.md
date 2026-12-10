@@ -12,7 +12,12 @@ A lightweight Spring Boot admin UI that auto-discovers your JPA entities and pro
 - Configurable base path, title, and pagination
 - Optional index-page fragment slots for custom dashboard panels
 
-![Pale Blue Spring Admin entity edit view](docs/images/admin-entity-edit.png)
+## Screenshots
+
+| Light | Dark |
+|---|---|
+| ![Dashboard with store overview](https://github.com/user-attachments/assets/756135c7-0df7-42e8-95d7-33b6daeab616) | ![Dashboard in dark mode](https://github.com/user-attachments/assets/7b56fcd9-157f-42cd-b921-56cc3b576760) |
+| ![Customer edit form with linked records](https://github.com/user-attachments/assets/8cefdf2e-b424-4f30-9f5b-3558c2e7ab6a) | ![Customer edit form in dark mode](https://github.com/user-attachments/assets/52952f97-2a40-47e6-b707-8263af1573b3) |
 
 ## Requirements
 - Spring Boot 4.0+
