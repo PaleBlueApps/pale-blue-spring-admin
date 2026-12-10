@@ -818,7 +818,7 @@ class AdminCrudService(
         param: String,
     ): Pair<String, Map<String, Any>> {
         val columns =
-            target.attributes.filter { it.javaType == String::class.java }.map { "lower(t.${it.name})" } +
+            target.attributes.filter(::isStringNonLob).map { "lower(t.${it.name})" } +
                 "lower(cast(t.${target.idAttribute} as String))"
         val text = filter.value.lowercase()
         val parts =
