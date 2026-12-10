@@ -143,6 +143,44 @@ class AdminEditFlowTest(
     }
 
     @Test
+    fun `save reads the checkbox value posted after its hidden fallback`() {
+        fun saveActive(vararg values: String) =
+            mockMvc
+                .post("/admin/product/1") {
+                    param("id", "1")
+                    param("sku", "AUD-001")
+                    param("name", "Noise-Cancelling Headphones")
+                    param("price", "249.00")
+                    param("stockQuantity", "42")
+                    param("active", *values)
+                    param("category", "1")
+                }.andExpect { flash { attribute("message", "The Product \"1\" was saved successfully.") } }
+
+        val checked = Matchers.matchesRegex("(?s).*name=\"active\"\\s+value=\"true\"[^>]*checked=\"checked\".*")
+        saveActive("false")
+        mockMvc.get("/admin/product/1").andExpect { content { string(Matchers.not(checked)) } }
+        saveActive("false", "true")
+        mockMvc.get("/admin/product/1").andExpect { content { string(checked) } }
+    }
+
+    @Test
+    fun `save keeps seconds and milliseconds of date-times`() {
+        mockMvc
+            .post("/admin/review/1") {
+                param("id", "1")
+                param("product", "1")
+                param("customer", "1")
+                param("rating", "5")
+                param("title", "Great")
+                param("createdAt", "2026-02-02T10:12:34.567")
+            }.andExpect { flash { attribute("message", "The Review \"1\" was saved successfully.") } }
+
+        mockMvc
+            .get("/admin/review/1")
+            .andExpect { content { string(Matchers.containsString("value=\"2026-02-02T10:12:34.567\"")) } }
+    }
+
+    @Test
     fun `create rejects missing required relation and shows error`() {
         mockMvc
             .post("/admin/product") {
@@ -181,7 +219,7 @@ class AdminEditFlowTest(
         @DynamicPropertySource
         fun registerProperties(registry: DynamicPropertyRegistry) {
             registry.add("spring.datasource.url") {
-                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on"
+                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on&date_class=TEXT"
             }
         }
     }

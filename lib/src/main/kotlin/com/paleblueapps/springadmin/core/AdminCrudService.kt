@@ -11,6 +11,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
@@ -516,6 +517,11 @@ class AdminCrudService(
             ?: throw IllegalArgumentException("${targetDesc.displayName} \"$normalized\" does not exist.")
     }
 
+    // The edit form posts a local date-time (no offset), read in the server's zone
+    private fun parseOffsetDateTime(value: String): OffsetDateTime =
+        runCatching { OffsetDateTime.parse(value) }
+            .getOrElse { LocalDateTime.parse(value).atZone(ZoneId.systemDefault()).toOffsetDateTime() }
+
     private fun convertSimpleValue(
         attr: Attribute<*, *>,
         rawValue: String?,
@@ -541,7 +547,7 @@ class AdminCrudService(
                 BigDecimal::class -> normalized.toBigDecimal()
                 LocalDate::class -> LocalDate.parse(normalized)
                 LocalDateTime::class -> LocalDateTime.parse(normalized)
-                OffsetDateTime::class -> OffsetDateTime.parse(normalized)
+                OffsetDateTime::class -> parseOffsetDateTime(normalized)
                 UUID::class -> UUID.fromString(normalized)
                 else -> if (attr.javaType.isEnum) enumValue(attr.javaType.kotlin, normalized) else rawValue
             }

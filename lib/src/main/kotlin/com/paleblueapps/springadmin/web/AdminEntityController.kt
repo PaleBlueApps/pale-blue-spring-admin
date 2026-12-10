@@ -17,6 +17,7 @@ import org.springframework.beans.BeanWrapperImpl
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
+import org.springframework.util.MultiValueMap
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PathVariable
@@ -29,7 +30,9 @@ import org.springframework.web.util.UriUtils
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 @Controller
 @RequestMapping(path = ["\${spring.data.admin.base-path:/admin}"])
@@ -133,13 +136,13 @@ class AdminEntityController(
     @PostMapping("{entity}")
     fun create(
         @PathVariable entity: String,
-        @RequestParam params: Map<String, String>,
+        @RequestParam params: MultiValueMap<String, String>,
         redirectAttributes: RedirectAttributes,
     ): String {
         val desc = getDescriptorOr404(entity)
 
         return try {
-            val created = crud.create(entity, params)
+            val created = crud.create(entity, lastValues(params))
             val createdId =
                 crud.getId(created)?.toString()
                     ?: throw IllegalStateException("Could not determine the new ${desc.displayName} identifier.")
@@ -306,13 +309,13 @@ class AdminEntityController(
     fun update(
         @PathVariable entity: String,
         @PathVariable id: String,
-        @RequestParam params: Map<String, String>,
+        @RequestParam params: MultiValueMap<String, String>,
         redirectAttributes: RedirectAttributes,
     ): String {
         val desc = getDescriptorOr404(entity)
 
         return try {
-            crud.update(entity, id, params)
+            crud.update(entity, id, lastValues(params))
             redirectAttributes.addFlashAttribute("message", "The ${desc.displayName} \"$id\" was saved successfully.")
             "redirect:${props.basePath}/${desc.entityName}/$id"
         } catch (ex: IllegalArgumentException) {
@@ -676,16 +679,21 @@ class AdminEntityController(
             }
         }
 
+    // Checkboxes and optional selects post a hidden fallback first, so the real control's value is the last one
+    private fun lastValues(params: MultiValueMap<String, String>): Map<String, String> = params.mapValues { it.value.last() }
+
+    private fun inputDateTime(value: LocalDateTime): String = value.truncatedTo(ChronoUnit.MILLIS).toString()
+
     private fun formatValue(
         attr: Attribute<*, *>,
         value: Any?,
     ): String? =
-        // Date-times use INPUT_DATE_TIME: datetime-local needs exactly yyyy-MM-ddTHH:mm, and toString() drops ":00"
+        // datetime-local takes at most millisecond precision and has no offset, so offsets show in the server's zone
         when (value) {
             null -> null
             is LocalDate -> value.toString()
-            is LocalDateTime -> value.format(INPUT_DATE_TIME)
-            is OffsetDateTime -> value.format(INPUT_DATE_TIME)
+            is LocalDateTime -> inputDateTime(value)
+            is OffsetDateTime -> inputDateTime(value.atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime())
             is Boolean -> value.toString()
             else -> if (isAssociation(attr)) null else value.toString()
         }
@@ -897,6 +905,5 @@ class AdminEntityController(
 
     private companion object {
         val CELL_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-        val INPUT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
     }
 }

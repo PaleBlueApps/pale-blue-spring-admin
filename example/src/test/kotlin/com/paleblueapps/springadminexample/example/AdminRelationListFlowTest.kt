@@ -129,7 +129,7 @@ class AdminRelationListFlowTest(
         @DynamicPropertySource
         fun registerProperties(registry: DynamicPropertyRegistry) {
             registry.add("spring.datasource.url") {
-                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on"
+                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on&date_class=TEXT"
             }
         }
     }

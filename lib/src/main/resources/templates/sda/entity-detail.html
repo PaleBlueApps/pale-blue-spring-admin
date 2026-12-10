@@ -6,9 +6,9 @@
 >
   <body>
     <nav id="crumbs" class="crumbs" aria-label="Breadcrumb">
-      <a th:href="${basePath}">Home</a>
+      <a th:href="@{${basePath}}">Home</a>
       <span class="crumbs-sep">›</span>
-      <a th:href="${basePath + '/' + descriptor.entityName}" th:text="${descriptor.displayName}">Entity</a>
+      <a th:href="@{${basePath + '/' + descriptor.entityName}}" th:text="${descriptor.displayName}">Entity</a>
       <span class="crumbs-sep">›</span>
       <span th:text="${id != null ? objectLabel : 'Add ' + descriptor.displayName}">Record</span>
     </nav>
@@ -35,7 +35,7 @@
               class="grid gap-1.5 px-4 py-2.5 sm:grid-cols-[170px_1fr] sm:items-start sm:gap-4"
             >
               <!-- The * is visual only; the input's required attribute tells assistive tech -->
-              <label class="text-[12px] font-medium uppercase tracking-wide text-dj-fg sm:pt-[8px]">
+              <label th:for="${'field-' + field['name']}" class="text-[12px] font-medium uppercase tracking-wide text-dj-fg sm:pt-[8px]">
                 <span th:text="${field['label']}">Field</span><span
                   th:if="${field['required'] == true}"
                   class="ml-0.5 text-dj-delete"
@@ -48,7 +48,9 @@
                 <input
                   th:if="${field['inputType'] != 'textarea' and field['inputType'] != 'checkbox' and field['relation'] != true}"
                   th:type="${field['inputType']}"
+                  th:id="${'field-' + field['name']}"
                   th:name="${field['name']}"
+                  th:step="${field['inputType'] == 'datetime-local' ? 'any' : null}"
                   th:value="${field['value']}"
                   th:readonly="${field['readonly']}"
                   th:required="${field['required']}"
@@ -57,6 +59,7 @@
 
                 <textarea
                   th:if="${field['inputType'] == 'textarea'}"
+                  th:id="${'field-' + field['name']}"
                   th:name="${field['name']}"
                   th:readonly="${field['readonly']}"
                   th:required="${field['required']}"
@@ -69,6 +72,7 @@
                   <input type="hidden" th:name="${field['name']}" value="false" th:if="${field['readonly'] != true}" />
                   <input
                     type="checkbox"
+                    th:id="${'field-' + field['name']}"
                     th:name="${field['name']}"
                     value="true"
                     th:checked="${field['value'] == 'true'}"
@@ -86,6 +90,7 @@
                     th:if="${field['required'] != true and field['readonly'] != true}"
                   />
                   <select
+                    th:id="${'field-' + field['name']}"
                     th:name="${field['name']}"
                     th:disabled="${field['readonly']}"
                     th:required="${field['required']}"
@@ -103,7 +108,7 @@
                   </select>
                   <a
                     th:if="${field['relationValue'] != null and field['relationEntityName'] != null}"
-                    th:href="${basePath + '/' + field['relationEntityName'] + '/' + field['relationValue']}"
+                    th:href="@{${basePath + '/' + field['relationEntityName'] + '/' + field['relationValue']}}"
                     class="add-link"
                     th:title="${'Open the selected ' + field['label']}"
                     >✎ Open</a
@@ -115,9 +120,9 @@
         </fieldset>
 
         <div class="submit-row">
-          <a th:if="${showDelete}" th:href="${listUrl + '/' + id + '/delete'}" class="btn-danger">Delete</a>
+          <a th:if="${showDelete}" th:href="@{${listUrl + '/' + id + '/delete'}}" class="btn-danger">Delete</a>
           <div class="ml-auto flex flex-wrap items-center gap-3">
-            <a th:href="${listUrl}" class="btn-ghost px-1">Cancel</a>
+            <a th:href="@{${listUrl}}" class="btn-ghost px-1">Cancel</a>
             <button type="submit" class="btn-primary" th:text="${submitLabel}">Save</button>
           </div>
         </div>
@@ -139,9 +144,8 @@
               <span th:text="${rel['totalCount'] + (rel['totalCount'] == 1 ? ' record' : ' records')}">0 records</span>
               <span th:if="${rel['limited'] == true}" class="opacity-80" th:text="${'(first ' + rel['previewLimit'] + ' shown)'}">(first 25 shown)</span>
               <a
-                th:if="${rel['totalCount'] > 0}"
                 class="font-semibold"
-                th:href="${listUrl + '/' + id + '/rel/' + rel['name']}"
+                th:href="@{${listUrl + '/' + id + '/rel/' + rel['name']}}"
                 >View all</a
               >
             </span>
