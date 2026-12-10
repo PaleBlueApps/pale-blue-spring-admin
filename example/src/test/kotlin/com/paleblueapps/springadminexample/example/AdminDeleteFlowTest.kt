@@ -86,6 +86,14 @@ class AdminDeleteFlowTest(
     }
 
     @Test
+    fun `a selected id with a line break in it stays one id`() {
+        // "13\n14" encoded: one id that matches no customer, not customers 13 and 14
+        mockMvc.post("/admin/customer/delete") { param("selection", "13%0A14") }
+        mockMvc.get("/admin/customer/13").andExpect { status { isOk() } }
+        mockMvc.get("/admin/customer/14").andExpect { status { isOk() } }
+    }
+
+    @Test
     fun `bulk delete removes selected objects and reports result`() {
         mockMvc
             .post("/admin/customer/delete") {

@@ -33,6 +33,8 @@ import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
 import org.springframework.web.util.UriUtils
 import java.math.BigDecimal
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -289,7 +291,8 @@ class AdminEntityController(
 
         addCommonUiContext(model)
         model.addAttribute("descriptor", desc)
-        model.addAttribute("selectedIds", found.map { crud.getId(it)?.toString() })
+        // One id per line, URL-encoded so an id can't hold a line break of its own
+        model.addAttribute("selection", found.joinToString("\n") { URLEncoder.encode(crud.getId(it).toString(), Charsets.UTF_8) })
         model.addAttribute("deleteObjects", objects)
         model.addAttribute("deleteCount", found.size)
 
@@ -300,13 +303,13 @@ class AdminEntityController(
     fun bulkDelete(
         @PathVariable entity: String,
         @RequestParam(name = "selectedIds", required = false) selectedIds: List<String>?,
-        // The confirmation page's ids, one per line
+        // The confirmation page's ids, one URL-encoded id per line
         @RequestParam(required = false) selection: String?,
         redirectAttributes: RedirectAttributes,
     ): String {
         val desc = getDescriptorOr404(entity)
         val ids =
-            (selectedIds.orEmpty() + selection?.lines().orEmpty())
+            (selectedIds.orEmpty() + selection?.lines().orEmpty().map { URLDecoder.decode(it, Charsets.UTF_8) })
                 .map(String::trim)
                 .filter(String::isNotEmpty)
                 .distinct()

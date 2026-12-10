@@ -33,7 +33,7 @@
       <form th:action="@{${listUrl + '/delete'}}" method="post" class="flex flex-wrap items-center gap-3 pt-2">
         <input th:if="${_csrf != null}" type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
         <!-- One field, one id per line: a field per id would pass the server's limit on form fields -->
-        <input type="hidden" name="selection" th:value="${#strings.listJoin(selectedIds, '&#10;')}" />
+        <input type="hidden" name="selection" th:value="${selection}" />
         <button type="submit" class="btn-danger">Yes, I'm sure</button>
         <a th:href="@{${listUrl}}" class="btn-plain">No, take me back</a>
       </form>
