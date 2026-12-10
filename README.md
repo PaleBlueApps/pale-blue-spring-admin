@@ -15,7 +15,7 @@ A lightweight Spring Boot admin UI that auto-discovers your JPA entities and pro
 ![Pale Blue Spring Admin entity edit view](docs/images/admin-entity-edit.png)
 
 ## Requirements
-- Spring Boot 3.3+
+- Spring Boot 4.0+
 - Spring Web
 - Spring Data JPA (and a working JPA provider + datasource)
 
