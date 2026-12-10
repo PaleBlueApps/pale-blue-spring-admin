@@ -45,6 +45,11 @@ data class AdminSearchQuery(
         // A whole term that is a filter: field=value, field>=value or field="value with spaces"
         private val filterToken = Regex("""(\w+)(!=|>=|<=|=|~|>|<)("[^"]*"|[^\s"]*)""")
 
+        /** The most terms a search uses; [tooManyTerms] says when some were dropped. */
+        const val MAX_TERMS = 32
+
+        fun tooManyTerms(q: String?) = q != null && term.findAll(q).drop(MAX_TERMS).any()
+
         /** Operators that compare, for numbers and dates. */
         val comparisons = setOf(">", ">=", "<", "<=")
 
@@ -156,7 +161,8 @@ data class AdminSearchQuery(
         ): List<AdminSearchQuery> {
             if (q.isNullOrBlank()) return emptyList()
             val groups = mutableListOf(mutableListOf<String>())
-            for (t in term.findAll(q).map { it.value }) {
+            // Each term is a condition; too many make a query SQLite refuses (expression tree too large)
+            for (t in term.findAll(q).map { it.value }.take(MAX_TERMS)) {
                 when (t) {
                     "OR" -> groups += mutableListOf<String>()
                     "AND" -> Unit

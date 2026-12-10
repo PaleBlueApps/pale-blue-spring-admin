@@ -561,7 +561,8 @@ class AdminCrudService(
                     val text = value as String
                     val column = "lower(x.${attr.name})"
                     matched +=
-                        text.toSet().mapIndexed { i, c ->
+                        // One condition per distinct letter, capped like the number of terms
+                        text.toSet().take(AdminSearchQuery.MAX_TERMS).mapIndexed { i, c ->
                             params["${param}c$i"] = "%${likeEscape(c.toString())}%"
                             "$column like :${param}c$i $LIKE_ESCAPE"
                         }
@@ -613,7 +614,11 @@ class AdminCrudService(
                 "There's no field \"$name\", so it was searched as text." + (close?.let { " Did you mean $it?" } ?: "")
             }
         val filters = AdminSearchQuery.parseGroups(q, fields).flatMap { it.filters }
-        return problems +
+        val tooMany =
+            listOfNotNull(
+                "Only the first ${AdminSearchQuery.MAX_TERMS} terms were searched.".takeIf { AdminSearchQuery.tooManyTerms(q) },
+            )
+        return problems + tooMany +
             filters
                 .mapNotNull { filter ->
                     val attr = desc.detailAttributes.firstOrNull { it.name == filter.field } ?: return@mapNotNull null

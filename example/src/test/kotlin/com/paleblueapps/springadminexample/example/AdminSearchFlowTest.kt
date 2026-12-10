@@ -254,6 +254,21 @@ class AdminSearchFlowTest(
     }
 
     @Test
+    fun `a very long query searches its first terms instead of failing`() {
+        mockMvc.get("/admin/product") { param("q", List(1050) { "x" }.joinToString(" ")) }.andExpect {
+            status { isOk() }
+            content { string(containsString("Only the first 32 terms were searched.")) }
+        }
+        mockMvc
+            .get(
+                "/admin/product",
+            ) { param("q", "name~" + (0x4e00 until 0x4e00 + 2000).map { it.toChar() }.joinToString("")) }
+            .andExpect {
+                status { isOk() }
+            }
+    }
+
+    @Test
     fun `list page offers values for enum and yes-no fields`() {
         mockMvc.get("/admin/product").andExpect {
             content { string(containsString("\"active\":[\"yes\",\"no\"]")) }
