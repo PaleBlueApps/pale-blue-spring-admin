@@ -172,6 +172,17 @@ class AdminSearchFlowTest(
         assertEquals(listOf("2", "1"), rowIds("/admin/product/1/rel/review.product", "title=at", "review"))
     }
 
+    @Test
+    fun `lists show linked records by label, linking to them`() {
+        mockMvc
+            .get("/admin/orderItem") { param("q", "id=1") }
+            .andExpect {
+                status { isOk() }
+                content { string(containsString("href=\"/admin/product/1\"")) }
+                content { string(containsString("Noise-Cancelling Headphones")) }
+            }
+    }
+
     companion object {
         private val tempDirectory = Files.createTempDirectory("spring-admin-search-tests")
         private val databaseFile = tempDirectory.resolve("app.sqlite3")

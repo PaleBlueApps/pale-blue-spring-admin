@@ -51,8 +51,9 @@ class AdminEntityController(
     private fun computePageSize(requested: Int): Int =
         if (requested <= 0) props.pagination.defaultSize else requested.coerceAtMost(props.pagination.maxSize)
 
+    // Plain columns, then links to other records (shown by their label), then computed fields
     private fun extractAttributeTitlesForList(entityDesc: AdminEntityDescriptor): List<String> =
-        entityDesc.attributes.map { it.name } + entityDesc.computedFields.keys
+        entityDesc.attributes.map { it.name } + associationColumns(entityDesc, null) + entityDesc.computedFields.keys
 
     private fun buildRows(
         attributeTitles: List<String>,
@@ -97,6 +98,9 @@ class AdminEntityController(
         addCommonUiContext(model)
         model.addAttribute("descriptor", desc)
         model.addAttribute("attributeTitles", attributeTitles)
+        model.addAttribute("cellLinks", buildCellLinks(attributeTitles, data.content))
+        // The database sorts plain columns; a link column would sort by id, not the label shown
+        model.addAttribute("sortableColumns", desc.attributes.map { it.name }.toSet())
         model.addAttribute("data", data)
         model.addAttribute("rows", rows)
         model.addAttribute("rowIds", rowIds)
