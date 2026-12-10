@@ -46,7 +46,6 @@
         --delete: #d14343;
         --delete-hover: #b83636;
         --success-bg: #e7f6ee;
-        --success-line: #2f9e6a;
         --error-bg: #fdecec;
         color-scheme: light;
       }
@@ -69,7 +68,6 @@
         --delete: #c53d3d;
         --delete-hover: #b83636;
         --success-bg: #10291d;
-        --success-line: #3fbf83;
         --error-bg: #2e1414;
         color-scheme: dark;
       }
@@ -106,7 +104,6 @@
                 delete: v("delete"),
                 "delete-hover": v("delete-hover"),
                 success: v("success-bg"),
-                "success-line": v("success-line"),
                 "error-bg": v("error-bg"),
               },
             },
@@ -162,8 +159,8 @@
         .badge-no { @apply badge bg-dj-plain text-dj-quiet; }
         .badge-neutral { @apply badge bg-dj-plain text-dj-quiet; }
         .badge-warn { @apply badge bg-dj-selected-row text-[#8a5a00] dark:text-[#f2c66d]; }
-        .alert-success { @apply rounded-[7px] border-l-4 border-dj-success-line bg-dj-success py-2.5 pl-3 pr-4 text-[13px] text-dj-fg; }
-        .alert-error { @apply rounded-[7px] border-l-4 border-dj-delete bg-dj-error-bg py-2.5 pl-3 pr-4 text-[13px] text-dj-fg; }
+        .alert-success { @apply rounded-[7px] bg-dj-success px-4 py-2.5 text-[13px] text-dj-fg; }
+        .alert-error { @apply rounded-[7px] bg-dj-error-bg px-4 py-2.5 text-[13px] text-dj-fg; }
         .nav-row { @apply relative flex items-center justify-between gap-2 px-4 py-2 text-[13px] hover:bg-dj-tint; }
         .nav-row-active { @apply bg-dj-selected-row hover:bg-dj-selected-row before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-dj-accent; }
         .nav-item { @apply block truncate px-4 py-2 text-[13px] text-dj-fg hover:bg-dj-tint; }
