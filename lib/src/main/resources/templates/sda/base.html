@@ -46,7 +46,6 @@
         --delete: #d14343;
         --delete-hover: #b83636;
         --success-bg: #e7f6ee;
-        --success-line: #2f9e6a;
         --error-bg: #fdecec;
         color-scheme: light;
       }
@@ -69,7 +68,6 @@
         --delete: #c53d3d;
         --delete-hover: #b83636;
         --success-bg: #10291d;
-        --success-line: #3fbf83;
         --error-bg: #2e1414;
         color-scheme: dark;
       }
@@ -106,7 +104,6 @@
                 delete: v("delete"),
                 "delete-hover": v("delete-hover"),
                 success: v("success-bg"),
-                "success-line": v("success-line"),
                 "error-bg": v("error-bg"),
               },
             },
@@ -162,8 +159,8 @@
         .badge-no { @apply badge bg-dj-plain text-dj-quiet; }
         .badge-neutral { @apply badge bg-dj-plain text-dj-quiet; }
         .badge-warn { @apply badge bg-dj-selected-row text-[#8a5a00] dark:text-[#f2c66d]; }
-        .alert-success { @apply rounded-[7px] border-l-4 border-dj-success-line bg-dj-success py-2.5 pl-3 pr-4 text-[13px] text-dj-fg; }
-        .alert-error { @apply rounded-[7px] border-l-4 border-dj-delete bg-dj-error-bg py-2.5 pl-3 pr-4 text-[13px] text-dj-fg; }
+        .alert-success { @apply rounded-[7px] bg-dj-success px-4 py-2.5 text-[13px] text-dj-fg; }
+        .alert-error { @apply rounded-[7px] bg-dj-error-bg px-4 py-2.5 text-[13px] text-dj-fg; }
         .nav-row { @apply relative flex items-center justify-between gap-2 px-4 py-2 text-[13px] hover:bg-dj-tint; }
         .nav-row-active { @apply bg-dj-selected-row hover:bg-dj-selected-row before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-dj-accent; }
         .nav-item { @apply block truncate px-4 py-2 text-[13px] text-dj-fg hover:bg-dj-tint; }
@@ -176,8 +173,8 @@
     class="page-bg flex h-screen flex-col overflow-hidden text-[14px] text-dj-fg antialiased [font-feature-settings:'ss01']"
     th:with="activeEntity=${parentDescriptor != null ? parentDescriptor.entityName : (descriptor != null ? descriptor.entityName : null)}"
   >
-    <!-- A popup (an add form opened from another form) shows only the page itself -->
-    <header class="z-30 shrink-0 bg-dj-surface text-dj-fg" th:unless="${popup}">
+    <!-- A popup (an add form opened from another form) and the login page (bare) show only the page itself -->
+    <header class="z-30 shrink-0 bg-dj-surface text-dj-fg" th:unless="${popup == true or bare == true}">
       <div class="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
         <a class="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold tracking-tight text-dj-fg" th:href="@{${basePath}}">
           <img th:if="${logoUrl != null}" th:src="@{${logoUrl}}" alt="" class="h-7 w-7 shrink-0 rounded-[6px]" />
@@ -201,6 +198,12 @@
               >
             </nav>
           </details>
+          <!-- Who's logged in, when the app uses Spring Security -->
+          <form th:if="${adminUser != null}" th:action="@{${basePath + '/logout'}}" method="post" class="flex items-center gap-2 pr-1">
+            <input th:if="${_csrf != null}" type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+            <span class="hidden max-w-40 truncate text-dj-quiet sm:inline" th:text="${adminUser}">admin</span>
+            <button th:if="${adminLogout}" type="submit" class="rounded-[7px] px-2.5 py-1.5 font-medium text-dj-link hover:bg-dj-tint hover:text-dj-link-hover">Log out</button>
+          </form>
           <button
             id="theme-toggle"
             type="button"
@@ -219,10 +222,10 @@
       </div>
     </header>
 
-    <div class="shrink-0 border-b border-dj-hairline bg-dj-surface px-4 py-2.5 sm:px-6" th:insert="${crumbs}" th:unless="${popup}"></div>
+    <div class="shrink-0 border-b border-dj-hairline bg-dj-surface px-4 py-2.5 sm:px-6" th:insert="${crumbs}" th:unless="${popup == true or bare == true}"></div>
 
     <div class="flex min-h-0 flex-1">
-      <aside class="hidden w-60 shrink-0 overflow-hidden border-r border-dj-hairline bg-dj-surface md:flex md:flex-col" th:unless="${popup}">
+      <aside class="hidden w-60 shrink-0 overflow-hidden border-r border-dj-hairline bg-dj-surface md:flex md:flex-col" th:unless="${popup == true or bare == true}">
         <!-- Only the entity list scrolls; the credit stays pinned to the bottom -->
         <div class="min-h-0 flex-1 overflow-y-auto">
         <p class="px-4 pb-1.5 pt-4 text-[12px] font-medium text-dj-quiet">Entities</p>
@@ -249,9 +252,10 @@
       <main class="flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4 sm:px-8">
         <div th:if="${message}" class="alert-success mt-5" role="status" th:text="${message}"></div>
         <div th:if="${error}" class="alert-error mt-5" role="alert" th:text="${error}"></div>
-        <div th:insert="${content}"></div>
+        <!-- The login page (bare) sits in the middle of the window -->
+        <div th:insert="${content}" th:classappend="${bare == true} ? 'my-auto'"></div>
         <!-- No sidebar on small screens, so the credit sits at the end of the page instead -->
-        <div class="mt-auto flex justify-center pt-6 md:hidden" th:insert="~{sda/fragments :: credit}" th:unless="${popup}"></div>
+        <div class="mt-auto flex justify-center pt-6 md:hidden" th:insert="~{sda/fragments :: credit}" th:unless="${popup == true or bare == true}"></div>
       </main>
     </div>
     <script>

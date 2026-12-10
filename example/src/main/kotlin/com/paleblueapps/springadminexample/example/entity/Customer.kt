@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.OneToMany
+import jakarta.persistence.OrderBy
 import jakarta.persistence.Table
 
 @Entity
@@ -25,9 +26,10 @@ class Customer(
     var phone: String? = null,
     @Column(nullable = false)
     var loyaltyPoints: Int = 0,
-    // Mapped collection: shown on the customer page as "orders".
+    // Mapped collection: shown on the customer page as "orders", newest first.
     // Addresses and reviews are not mapped here and show up as linked records instead.
     @OneToMany(mappedBy = "customer", fetch = FetchType.LAZY)
+    @OrderBy("createdAt desc")
     var orders: MutableList<Order> = mutableListOf(),
 ) {
     // Identity is the database id: stable across state changes and Hibernate proxies.

@@ -63,6 +63,25 @@ class AdminEntityRegistry(
         }
     }
 
+    /** [target]'s own `@OneToMany(mappedBy)` collection [name], as the rows pointing back at it, so it can be queried in pages. */
+    fun mappedCollection(
+        target: AdminEntityDescriptor,
+        name: String,
+    ): AdminInverseRelation? {
+        val plural =
+            entityManager.metamodel
+                .entity(target.javaType)
+                .pluralAttributes
+                .find { it.name == name } ?: return null
+        val member = plural.javaMember as? AnnotatedElement ?: return null
+        // A collection that filters or orders its rows (e.g. @SQLRestriction("deleted = false")) is read as declared
+        if (member.annotations.any { it.annotationClass.simpleName in collectionShapers }) return null
+        val mappedBy = member.getAnnotation(OneToMany::class.java)?.mappedBy?.takeIf { it.isNotBlank() } ?: return null
+        // Exactly the element type: a parent class's table would also hold its other subclasses' rows
+        val source = entitiesByKey.values.find { it.javaType == plural.elementType.javaType } ?: return null
+        return AdminInverseRelation(source, mappedBy)
+    }
+
     /** [target]'s collections marked @AdminInline, edited inside its form. */
     fun inlines(target: AdminEntityDescriptor): List<AdminInlineRelation> =
         entityManager.metamodel
@@ -170,3 +189,7 @@ data class AdminInverseRelation(
     // Used as the `{rel}` path segment, e.g. "userRole.user"
     val key: String get() = "${source.entityName}.$attribute"
 }
+
+// jakarta.persistence and org.hibernate.annotations names that change which rows a collection holds, or their order
+private val collectionShapers =
+    setOf("OrderBy", "OrderColumn", "SQLOrder", "SortComparator", "SortNatural", "SQLRestriction", "Where", "Filter", "Filters")

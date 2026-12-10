@@ -11,7 +11,6 @@ import org.springframework.test.context.jdbc.Sql
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
-import org.springframework.util.LinkedMultiValueMap
 import java.nio.file.Files
 
 @SpringBootTest
@@ -82,18 +81,24 @@ class AdminDeleteFlowTest(
                 content { string(Matchers.containsString("Delete")) }
                 content { string(Matchers.containsString("Olivia Bennett")) }
                 content { string(Matchers.containsString("Liam Carter")) }
+                content { string(Matchers.containsString("name=\"selection\" value=\"1\n2\"")) }
             }
+    }
+
+    @Test
+    fun `a selected id with a line break in it stays one id`() {
+        // "13\n14" encoded: one id that matches no customer, not customers 13 and 14
+        mockMvc.post("/admin/customer/delete") { param("selection", "13%0A14") }
+        mockMvc.get("/admin/customer/13").andExpect { status { isOk() } }
+        mockMvc.get("/admin/customer/14").andExpect { status { isOk() } }
     }
 
     @Test
     fun `bulk delete removes selected objects and reports result`() {
         mockMvc
             .post("/admin/customer/delete") {
-                params =
-                    LinkedMultiValueMap<String, String>().apply {
-                        add("selectedIds", "13")
-                        add("selectedIds", "14")
-                    }
+                // As the confirmation page sends them: one field, one id per line
+                param("selection", "13\n14")
             }.andExpect {
                 status { is3xxRedirection() }
                 redirectedUrl("/admin/customer")
@@ -136,6 +141,26 @@ class AdminDeleteFlowTest(
                 status { is3xxRedirection() }
                 redirectedUrl("/admin/customer/delete")
                 flash { attribute("selectedIds", listOf("3", "9", "12")) }
+            }
+    }
+
+    @Test
+    fun `select all on a linked records list picks only that record's rows`() {
+        // Olivia (1) wrote reviews 1 and 3; the list sends her, not every id
+        mockMvc.get("/admin/customer/1/rel/review.customer").andExpect {
+            content { string(Matchers.containsString("name=\"parentId\" value=\"1\"")) }
+            content { string(Matchers.not(Matchers.containsString("class=\"all-row-selector\""))) }
+        }
+        mockMvc
+            .post("/admin/review/actions") {
+                param("action", "delete")
+                param("selectAllMatching", "true")
+                param("parentEntity", "customer")
+                param("parentId", "1")
+                param("rel", "review.customer")
+            }.andExpect {
+                redirectedUrl("/admin/review/delete")
+                flash { attribute("selectedIds", listOf("1", "3")) }
             }
     }
 

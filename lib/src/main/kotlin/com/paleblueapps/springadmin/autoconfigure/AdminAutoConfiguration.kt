@@ -14,6 +14,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.ComponentScan
 import org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor
+import org.springframework.util.ClassUtils
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 
@@ -27,8 +28,22 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
     havingValue = "true",
     matchIfMissing = true,
 )
-@ComponentScan(basePackages = ["com.paleblueapps.springadmin"])
-class AdminAutoConfiguration {
+// Only the web package: scanning autoconfigure would load AdminSecurityAutoConfiguration too early
+// and switch off Spring Boot's default security for the app's own pages
+@ComponentScan(basePackages = ["com.paleblueapps.springadmin.web"])
+class AdminAutoConfiguration(
+    props: AdminProperties,
+) {
+    init {
+        // Secured by default: without Spring Security there's nothing to log in with
+        // HttpSecurity (spring-security-config) is what the admin's login is built with, not only the web filters
+        val security = "org.springframework.security.config.annotation.web.builders.HttpSecurity"
+        check(!props.security.enabled || ClassUtils.isPresent(security, null)) {
+            "Spring Admin needs Spring Security to protect its pages: add spring-boot-starter-security, " +
+                "or set spring.data.admin.security.enabled=false to secure them yourself."
+        }
+    }
+
     @Bean
     fun adminEntityRegistry(entityManager: EntityManager): AdminEntityRegistry = AdminEntityRegistry(entityManager)
 

@@ -6,6 +6,7 @@ import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 
 @Controller
 @RequestMapping(path = ["\${spring.data.admin.base-path:/admin}"])
@@ -30,5 +31,21 @@ class AdminIndexController(
                 .map(AdminIndexFragmentRef::parse),
         )
         return "sda/index"
+    }
+
+    // The login form posts back here, to Spring Security (see AdminSecurityAutoConfiguration)
+    @GetMapping("login")
+    fun login(
+        @RequestParam(required = false) error: String?,
+        @RequestParam(required = false) logout: String?,
+        model: Model,
+    ): String {
+        model.addAttribute("title", props.ui.title)
+        model.addAttribute("logoUrl", props.ui.logoUrl)
+        model.addAttribute("basePath", props.basePath)
+        model.addAttribute("bare", true)
+        model.addAttribute("loginError", error != null)
+        model.addAttribute("loggedOut", logout != null)
+        return "sda/login"
     }
 }

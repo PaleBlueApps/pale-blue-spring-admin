@@ -1,0 +1,43 @@
+<!doctype html>
+<html
+  xmlns:th="http://www.thymeleaf.org"
+  lang="en"
+  th:replace="~{sda/base :: layout(~{::#crumbs}, ~{::#page})}"
+>
+  <body>
+    <nav id="crumbs"></nav>
+    <!-- No header or sidebar here (bare): just the site's name and the form, in the middle of the page -->
+    <div id="page" class="mx-auto w-full max-w-sm py-10">
+      <div class="mb-6 flex items-center justify-center gap-2.5 text-[19px] font-semibold tracking-tight">
+        <img th:if="${logoUrl != null}" th:src="@{${logoUrl}}" alt="" class="h-8 w-8 shrink-0 rounded-[7px]" />
+        <span th:if="${logoUrl == null}" class="h-4 w-4 shrink-0 rounded-[4px] bg-dj-accent" aria-hidden="true"></span>
+        <span th:text="${title} ?: 'Admin'">Admin</span>
+      </div>
+
+      <div th:if="${loginError}" class="alert-error mb-4" role="alert">
+        Please enter the correct username and password. Both are case-sensitive.
+      </div>
+      <div th:if="${loggedOut}" class="alert-success mb-4" role="status">You've been logged out.</div>
+
+      <form class="module" th:action="@{${basePath + '/login'}}" method="post">
+        <h1 class="caption">Log in</h1>
+        <input th:if="${_csrf != null}" type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+        <div class="space-y-4 px-4 py-5">
+          <div class="space-y-1.5">
+            <label for="username" class="block text-[13px] font-medium">Username</label>
+            <input id="username" name="username" type="text" class="input w-full" autocomplete="username" autofocus required />
+          </div>
+          <div class="space-y-1.5">
+            <label for="password" class="block text-[13px] font-medium">Password</label>
+            <input id="password" name="password" type="password" class="input w-full" autocomplete="current-password" required />
+          </div>
+        </div>
+        <div class="card-footer justify-end">
+          <button type="submit" class="btn-primary">Log in</button>
+        </div>
+      </form>
+
+      <div class="mt-6 flex justify-center" th:insert="~{sda/fragments :: credit}"></div>
+    </div>
+  </body>
+</html>

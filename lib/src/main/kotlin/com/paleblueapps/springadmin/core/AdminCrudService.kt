@@ -3,6 +3,7 @@ package com.paleblueapps.springadmin.core
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Lob
 import jakarta.persistence.Query
+import jakarta.persistence.TypedQuery
 import jakarta.persistence.metamodel.Attribute
 import org.springframework.beans.BeanWrapperImpl
 import org.springframework.transaction.annotation.Transactional
@@ -50,9 +51,10 @@ class AdminCrudService(
                 // No sort and nothing to rank by: id order keeps pages stable
                 buildOrderClause(safeSort, dir).ifEmpty { " order by x.${desc.idAttribute}" }
             }
+        // The page's ids first, then those rows (see fetchByIds)
         val queryString =
             buildString {
-                append("select x from ")
+                append("select x.${desc.idAttribute} from ")
                 append(desc.jpaName)
                 append(" x")
                 append(search.joinClause)
@@ -60,17 +62,12 @@ class AdminCrudService(
                 append(orderClause)
             }
 
-        @Suppress("UNCHECKED_CAST")
-        val query =
-            entityManager.createQuery(
-                queryString,
-                desc.javaType as Class<Any>,
-            )
+        val query = entityManager.createQuery(queryString, Any::class.java)
         query.applyPaging(page = page, size = size)
         query.applySearch(search)
         if (byRank) search.rankParams.forEach { (name, value) -> query.setParameter(name, value) }
 
-        val result = query.resultList
+        val result = fetchByIds(desc, query.resultList)
 
         val countJpql =
             buildString {
@@ -85,6 +82,21 @@ class AdminCrudService(
 
         val count = countQuery.singleResult.toLong()
         return DataPage(content = result, page = page, size = size, totalElements = count)
+    }
+
+    /** The records with these ids that exist, in that order, loaded a chunk at a time rather than one query each. */
+    fun findAllByIds(
+        entityKey: String,
+        idValues: List<String>,
+    ): List<Any> {
+        val desc = findDescriptorOrThrow(entityKey)
+        val ids =
+            idValues
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+                .mapNotNull { runCatching { convertId(it, desc.idType) }.getOrNull() }
+        return fetchByIds(desc, ids)
     }
 
     fun findById(
@@ -115,7 +127,8 @@ class AdminCrudService(
         val orderClause = buildOrderClause(safeSort, dir)
         val queryString =
             buildString {
-                append("select distinct x.")
+                // No distinct: the search only joins to-one links, and Postgres refuses distinct with an order by another column
+                append("select x.")
                 append(desc.idAttribute)
                 append(" from ")
                 append(desc.jpaName)
@@ -138,15 +151,35 @@ class AdminCrudService(
     ): List<Any> {
         val desc = relation.source
 
-        @Suppress("UNCHECKED_CAST")
         val query =
             entityManager
                 .createQuery(
-                    "select x from ${desc.jpaName} x where x.${relation.attribute} = :parent order by x.${desc.idAttribute} asc",
-                    desc.javaType as Class<Any>,
+                    "select x.${desc.idAttribute} from ${desc.jpaName} x where x.${relation.attribute} = :parent order by x.${desc.idAttribute} asc",
+                    Any::class.java,
                 ).setParameter("parent", parent)
         if (limit > 0) query.maxResults = limit
-        return query.resultList
+        return fetchByIds(desc, query.resultList)
+    }
+
+    // Rows by id, in that order, with their linked records joined in: one query, not one per row. Pages pick
+    // their ids first, so the join only touches the rows shown (a linked table's @Formula columns can be costly).
+    private fun fetchByIds(
+        desc: AdminEntityDescriptor,
+        ids: List<Any>,
+    ): List<Any> {
+        // In chunks: databases cap how many values one query can take
+        @Suppress("UNCHECKED_CAST")
+        val rows =
+            ids
+                .chunked(500)
+                .flatMap { chunk ->
+                    entityManager
+                        .createQuery("select x from ${desc.jpaName} x where x.${desc.idAttribute} in :ids", desc.javaType as Class<Any>)
+                        .setParameter("ids", chunk)
+                        .withLinkedRecords(desc)
+                        .resultList
+                }.associateBy { getId(it) }
+        return ids.mapNotNull { rows[it] }
     }
 
     fun countReferencing(
@@ -172,15 +205,10 @@ class AdminCrudService(
         entityKey: String,
         idValues: List<String>,
     ): Int {
-        val uniqueIds = idValues.map(String::trim).filter(String::isNotEmpty).distinct()
-        var deletedCount = 0
-
-        uniqueIds.forEach { idValue ->
-            val entity = findById(entityKey, idValue) ?: return@forEach
-            val managed = if (entityManager.contains(entity)) entity else entityManager.merge(entity)
-            entityManager.remove(managed)
-            deletedCount++
-        }
+        // Removed one by one so cascades and entity listeners still run; loaded in chunks
+        val found = findAllByIds(entityKey, idValues)
+        found.forEach(entityManager::remove)
+        val deletedCount = found.size
 
         if (deletedCount > 0) {
             entityManager.flush()
@@ -299,7 +327,7 @@ class AdminCrudService(
                 desc.javaType as Class<Any>,
             )
         query.applySearch(search)
-        return query.resultList
+        return query.withLinkedRecords(desc).resultList
     }
 
     private fun shouldSortInMemory(
@@ -549,11 +577,30 @@ class AdminCrudService(
 
                 // A link given as text (product=noise) matches the label the list shows for it, like a text filter
                 value == null && isAssociation(attr) -> {
-                    val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, f)
-                    if (ranked.isEmpty()) {
+                    val target = registry.getByJavaType(attr.javaType)!!
+                    val column = "x.${attr.name}.${target.idAttribute}"
+                    var words = labelWords(f)
+                    var (where, whereParams) = labelPrefilter(target, words, "${param}l")
+                    var ranked = linkedIdsByLabel(target, f, where, whereParams)
+                    // Words the label adds itself ("Promotion - 388 (Summer sale)") are in no column: narrow by the others
+                    if (ranked?.isEmpty() == true && !f.fuzzy) {
+                        val stored = words.filter { word -> hasLabelWord(target, word) }
+                        if (stored.isNotEmpty() && stored.size < words.size) {
+                            words = stored
+                            labelPrefilter(target, words, "${param}l").let { (w, p) ->
+                                where = w
+                                whereParams = p
+                            }
+                            ranked = linkedIdsByLabel(target, f, where, whereParams)
+                        }
+                    }
+                    if (ranked == null) {
+                        // Too many to rank by label: the database's narrowing decides, unranked
+                        params.putAll(whereParams)
+                        matched += "$column in (select t.${target.idAttribute} from ${target.jpaName} t where $where)"
+                    } else if (ranked.isEmpty()) {
                         matched += "1 = 0"
                     } else {
-                        val column = "x.${attr.name}.${registry.getByJavaType(attr.javaType)!!.idAttribute}"
                         params[param] = ranked.keys.toList()
                         matched += "$column in :$param"
                         // Only the better ranks need their ids bound; the worst is the else
@@ -757,19 +804,85 @@ class AdminCrudService(
         return if (id != null) getId(linked) == id else AdminSearchQuery.textRank(linked.toString(), filter) != null
     }
 
-    // Labels come from toString(), which the database can't evaluate, so rank the linked rows here.
-    // ponytail: reads every row of the linked table; fine for admin-sized lookups, a label column if one gets big
+    // Labels come from toString(), which the database can't evaluate: it narrows the linked rows down
+    // (see labelPrefilter), and those are ranked by label here. Null when there are too many to rank.
     private fun linkedIdsByLabel(
         target: AdminEntityDescriptor,
         filter: AdminSearchQuery.Filter,
-    ): Map<Any, Int> =
-        entityManager
-            .createQuery("select t from ${target.jpaName} t", target.javaType)
-            .resultList
+        where: String,
+        whereParams: Map<String, Any>,
+    ): Map<Any, Int>? {
+        val query =
+            entityManager
+                .createQuery("select t from ${target.jpaName} t where $where", target.javaType)
+                .withLinkedRecords(target)
+        whereParams.forEach { (name, value) -> query.setParameter(name, value) }
+        val candidates = query.setMaxResults(MAX_LABEL_CANDIDATES + 1).resultList
+        if (candidates.size > MAX_LABEL_CANDIDATES) return null
+        return candidates
             .mapNotNull { row ->
                 val rank = AdminSearchQuery.textRank(row.toString(), filter) ?: return@mapNotNull null
                 getId(row)?.let { it to rank }
             }.toMap()
+    }
+
+    // A label is usually made of the record's text and number fields, id and linked records' names ("2 × Headphones"),
+    // so every word searched for (or, for ~, every letter) must be in one of them. Looser than the label match, never
+    // stricter, for labels built that way.
+    private fun labelPrefilter(
+        target: AdminEntityDescriptor,
+        parts: List<String>,
+        param: String,
+    ): Pair<String, Map<String, Any>> {
+        val links =
+            target.detailAttributes.filter(::isAssociation).mapNotNull { attr ->
+                registry.getByJavaType(attr.javaType)?.let { attr.name to it }
+            }
+        val params = mutableMapOf<String, Any>()
+        val where =
+            parts
+                .mapIndexed { i, part ->
+                    val p = ":$param$i"
+                    params["$param$i"] = "%${likeEscape(part)}%"
+                    val own = labelColumns(target, "t").map { "$it like $p $LIKE_ESCAPE" }
+                    val linked =
+                        links.map { (name, link) ->
+                            val inLink = labelColumns(link, "l$i").joinToString(" or ") { "$it like $p $LIKE_ESCAPE" }
+                            "t.$name.${link.idAttribute} in (select l$i.${link.idAttribute} from ${link.jpaName} l$i where $inLink)"
+                        }
+                    (own + linked).joinToString(" or ", "(", ")")
+                }.joinToString(" and ")
+                .ifEmpty { "1 = 1" }
+        return where to params
+    }
+
+    private fun labelColumns(
+        desc: AdminEntityDescriptor,
+        alias: String,
+    ): List<String> {
+        val numbers = desc.attributes.filter { Number::class.java.isAssignableFrom(it.javaType.kotlin.javaObjectType) }
+        return desc.attributes.filter(::isStringNonLob).map { "lower($alias.${it.name})" } +
+            (numbers.map { it.name } + desc.idAttribute).distinct().map { "lower(cast($alias.$it as String))" }
+    }
+
+    private fun labelWords(filter: AdminSearchQuery.Filter): List<String> {
+        val text = filter.value.lowercase()
+        return if (filter.fuzzy) {
+            text.filter(Char::isLetterOrDigit).toSet().map(Char::toString)
+        } else {
+            text.split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotEmpty).distinct()
+        }
+    }
+
+    private fun hasLabelWord(
+        target: AdminEntityDescriptor,
+        word: String,
+    ): Boolean {
+        val (where, params) = labelPrefilter(target, listOf(word), "w")
+        val query = entityManager.createQuery("select t.${target.idAttribute} from ${target.jpaName} t where $where")
+        params.forEach { (name, value) -> query.setParameter(name, value) }
+        return query.setMaxResults(1).resultList.isNotEmpty()
+    }
 
     private fun filterValue(
         attr: Attribute<*, *>,
@@ -851,6 +964,16 @@ class AdminCrudService(
         if (attr.javaType != String::class.java) return false
         val annotated = attr.javaMember as? AnnotatedElement
         return annotated?.getAnnotation(Lob::class.java) == null
+    }
+
+    // Joins in the rows' linked records, whose names the lists show
+    private fun <T> TypedQuery<T>.withLinkedRecords(desc: AdminEntityDescriptor): TypedQuery<T> {
+        val links = desc.detailAttributes.filter(::isAssociation)
+        if (links.isEmpty()) return this
+        @Suppress("UNCHECKED_CAST")
+        val graph = entityManager.createEntityGraph(desc.javaType as Class<Any>)
+        links.forEach { graph.addAttributeNodes(it.name) }
+        return setHint("jakarta.persistence.loadgraph", graph)
     }
 
     private fun isAssociation(attr: Attribute<*, *>): Boolean =
@@ -969,6 +1092,9 @@ class AdminCrudService(
 
 // LIKE treats % and _ as wildcards; escape them so city=% looks for a literal %
 private const val LIKE_ESCAPE = "escape '\\'"
+
+// Linked rows matched by label are ranked in memory, so only this many; more and the database decides
+private const val MAX_LABEL_CANDIDATES = 500
 
 private fun likeEscape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
