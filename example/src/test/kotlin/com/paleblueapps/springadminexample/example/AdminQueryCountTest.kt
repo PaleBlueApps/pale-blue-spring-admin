@@ -45,6 +45,13 @@ class AdminQueryCountTest(
         assertTrue(count <= 5, "expected at most 5 queries, ran $count")
     }
 
+    @Test
+    fun `confirming a bulk delete loads the records together`() {
+        // All 22 orders, as "select all" sends them
+        val count = queries("/admin/order/delete", (1..22).map(Int::toString))
+        assertTrue(count <= 3, "expected at most 3 queries, ran $count")
+    }
+
     companion object {
         private val tempDirectory = Files.createTempDirectory("spring-admin-query-tests")
         private val databaseFile = tempDirectory.resolve("app.sqlite3")

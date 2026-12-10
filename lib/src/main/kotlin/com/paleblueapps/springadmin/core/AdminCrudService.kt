@@ -84,6 +84,22 @@ class AdminCrudService(
         return DataPage(content = result, page = page, size = size, totalElements = count)
     }
 
+    /** The records with these ids that exist, in that order, loaded a chunk at a time rather than one query each. */
+    fun findAllByIds(
+        entityKey: String,
+        idValues: List<String>,
+    ): List<Any> {
+        val desc = findDescriptorOrThrow(entityKey)
+        val ids =
+            idValues
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+                .mapNotNull { runCatching { convertId(it, desc.idType) }.getOrNull() }
+        // Within SQLite's limit on bound values
+        return ids.chunked(500).flatMap { fetchByIds(desc, it) }
+    }
+
     fun findById(
         entityKey: String,
         idValue: String,
@@ -186,15 +202,10 @@ class AdminCrudService(
         entityKey: String,
         idValues: List<String>,
     ): Int {
-        val uniqueIds = idValues.map(String::trim).filter(String::isNotEmpty).distinct()
-        var deletedCount = 0
-
-        uniqueIds.forEach { idValue ->
-            val entity = findById(entityKey, idValue) ?: return@forEach
-            val managed = if (entityManager.contains(entity)) entity else entityManager.merge(entity)
-            entityManager.remove(managed)
-            deletedCount++
-        }
+        // Removed one by one so cascades and entity listeners still run; loaded in chunks
+        val found = findAllByIds(entityKey, idValues)
+        found.forEach(entityManager::remove)
+        val deletedCount = found.size
 
         if (deletedCount > 0) {
             entityManager.flush()

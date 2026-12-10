@@ -280,24 +280,18 @@ class AdminEntityController(
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "No items selected for deletion")
         }
 
-        val objects =
-            ids.mapNotNull { id ->
-                crud.findById(entity, id)?.let { found ->
-                    mapOf(
-                        "id" to id,
-                        "label" to found.toString(),
-                    )
-                }
-            }
-
-        if (objects.isEmpty()) {
+        val found = crud.findAllByIds(entity, ids)
+        if (found.isEmpty()) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND)
         }
+        // Name the first ones; "select all" can pick thousands
+        val objects = found.take(MAX_DELETE_NAMES).map { mapOf("id" to crud.getId(it)?.toString(), "label" to it.toString()) }
 
         addCommonUiContext(model)
         model.addAttribute("descriptor", desc)
-        model.addAttribute("selectedIds", objects.map { it["id"] })
+        model.addAttribute("selectedIds", found.map { crud.getId(it)?.toString() })
         model.addAttribute("deleteObjects", objects)
+        model.addAttribute("deleteCount", found.size)
 
         return "sda/entity-delete-bulk"
     }
@@ -1172,3 +1166,6 @@ class AdminEntityController(
         val CELL_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     }
 }
+
+// Bulk delete names this many of the selected records; the rest are counted
+private const val MAX_DELETE_NAMES = 100
