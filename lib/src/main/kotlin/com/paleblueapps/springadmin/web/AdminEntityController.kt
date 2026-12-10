@@ -353,6 +353,10 @@ class AdminEntityController(
         } catch (ex: IllegalArgumentException) {
             redirectAttributes.addFlashAttribute("error", ex.message ?: "Could not save ${desc.displayName} \"$id\".")
             "redirect:${props.basePath}/${desc.entityName}/$id"
+        } catch (ex: IllegalStateException) {
+            // e.g. an inline row of an entity that can't be created (no primary constructor)
+            redirectAttributes.addFlashAttribute("error", ex.message ?: "Could not save ${desc.displayName} \"$id\".")
+            "redirect:${props.basePath}/${desc.entityName}/$id"
         } catch (ex: PersistenceException) {
             redirectAttributes.addFlashAttribute("error", "Could not save ${desc.displayName} \"$id\": ${databaseReason(ex)}")
             "redirect:${props.basePath}/${desc.entityName}/$id"
