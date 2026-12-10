@@ -191,4 +191,5 @@ data class AdminInverseRelation(
 }
 
 // jakarta.persistence and org.hibernate.annotations names that change which rows a collection holds, or their order
-private val collectionShapers = setOf("OrderBy", "OrderColumn", "SQLOrder", "SQLRestriction", "Where", "Filter", "Filters")
+private val collectionShapers =
+    setOf("OrderBy", "OrderColumn", "SQLOrder", "SortComparator", "SortNatural", "SQLRestriction", "Where", "Filter", "Filters")
