@@ -77,7 +77,8 @@ class AdminEntityRegistry(
         // A collection that filters or orders its rows (e.g. @SQLRestriction("deleted = false")) is read as declared
         if (member.annotations.any { it.annotationClass.simpleName in collectionShapers }) return null
         val mappedBy = member.getAnnotation(OneToMany::class.java)?.mappedBy?.takeIf { it.isNotBlank() } ?: return null
-        val source = getByJavaType(plural.elementType.javaType) ?: return null
+        // Exactly the element type: a parent class's table would also hold its other subclasses' rows
+        val source = entitiesByKey.values.find { it.javaType == plural.elementType.javaType } ?: return null
         return AdminInverseRelation(source, mappedBy)
     }
 
