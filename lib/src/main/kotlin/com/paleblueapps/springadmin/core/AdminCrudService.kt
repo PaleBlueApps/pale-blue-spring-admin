@@ -213,6 +213,14 @@ class AdminCrudService(
             desc.javaType.kotlin.primaryConstructor
                 ?: throw IllegalStateException("${desc.displayName} must declare a primary constructor to support creation.")
 
+        // merge() would quietly overwrite a record that already has a typed-in id (or, from an inline, move it here)
+        if (!desc.idGenerated) {
+            values[desc.idAttribute]?.takeIf { it.isNotBlank() }?.let { id ->
+                if (runCatching { findById(entityKey, id) }.getOrNull() != null) {
+                    throw IllegalArgumentException("${desc.displayName} \"$id\" already exists.")
+                }
+            }
+        }
         val created = constructor.callBy(buildConstructorArgs(desc, constructor, values))
         val saved = entityManager.merge(created)
         entityManager.flush()
