@@ -129,6 +129,7 @@
               <span th:text="${rel['totalCount'] + (rel['totalCount'] == 1 ? ' record' : ' records')}">0 records</span>
               <span th:if="${rel['limited'] == true}" class="opacity-80" th:text="${'(first ' + rel['previewLimit'] + ' shown)'}">(first 25 shown)</span>
               <a
+                th:if="${rel['totalCount'] > 0}"
                 class="font-semibold"
                 th:href="@{${listUrl + '/' + id + '/rel/' + rel['name']}}"
                 >View all</a
