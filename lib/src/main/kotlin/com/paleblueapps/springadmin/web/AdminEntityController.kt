@@ -761,7 +761,13 @@ class AdminEntityController(
                             .toSet() - inline.relation.attribute
                     val rowValues = fields.filterKeys { it in names }
                     // A blank row left alone is skipped, like Django's unchanged extra forms
-                    if (id == null && rowValues.values.all { it.isBlank() || it == "false" }) return@mapNotNull null
+                    // ("false" is blank only for an unticked checkbox, not typed into a text field)
+                    val checkboxes =
+                        inline.relation.source.detailAttributes
+                            .filter { it.javaType == Boolean::class.javaObjectType || it.javaType == Boolean::class.javaPrimitiveType }
+                            .map { it.name }
+                    val blank = rowValues.all { (name, value) -> value.isBlank() || (name in checkboxes && value == "false") }
+                    if (id == null && blank) return@mapNotNull null
                     AdminInlineRow(inline, id, fields["_delete"] == "true", rowValues)
                 }
         }

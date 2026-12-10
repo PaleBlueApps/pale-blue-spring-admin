@@ -170,6 +170,19 @@ class AdminInlineFlowTest(
         assertEquals(listOf("2", "3"), items("2"))
     }
 
+    @Test
+    fun `a new row with false typed in is not mistaken for a blank one`() {
+        mockMvc
+            .post("/admin/order/2") {
+                order2()
+                row(0, null, "", "false", "")
+            }.andExpect {
+                // Saved as a row, so it's checked: before, it was silently dropped and the save "succeeded"
+                status { is3xxRedirection() }
+                flash { attribute("error", "product is required.") }
+            }
+    }
+
     companion object {
         private val tempDirectory = Files.createTempDirectory("spring-admin-inline-tests")
         private val databaseFile = tempDirectory.resolve("app.sqlite3")
