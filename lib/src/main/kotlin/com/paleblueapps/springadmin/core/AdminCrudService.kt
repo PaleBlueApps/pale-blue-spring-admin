@@ -576,8 +576,21 @@ class AdminCrudService(
                 value == null && isAssociation(attr) -> {
                     val target = registry.getByJavaType(attr.javaType)!!
                     val column = "x.${attr.name}.${target.idAttribute}"
-                    val (where, whereParams) = labelPrefilter(target, f, "${param}l")
-                    val ranked = linkedIdsByLabel(target, f, where, whereParams)
+                    var words = labelWords(f)
+                    var (where, whereParams) = labelPrefilter(target, words, "${param}l")
+                    var ranked = linkedIdsByLabel(target, f, where, whereParams)
+                    // Words the label adds itself ("Promotion - 388 (Summer sale)") are in no column: narrow by the others
+                    if (ranked?.isEmpty() == true && !f.fuzzy) {
+                        val stored = words.filter { word -> hasLabelWord(target, word) }
+                        if (stored.isNotEmpty() && stored.size < words.size) {
+                            words = stored
+                            labelPrefilter(target, words, "${param}l").let { (w, p) ->
+                                where = w
+                                whereParams = p
+                            }
+                            ranked = linkedIdsByLabel(target, f, where, whereParams)
+                        }
+                    }
                     if (ranked == null) {
                         // Too many to rank by label: the database's narrowing decides, unranked
                         params.putAll(whereParams)
@@ -810,23 +823,17 @@ class AdminCrudService(
             }.toMap()
     }
 
-    // A label is usually made of the record's text fields and id, so every word searched for (or, for ~,
+    // A label is usually made of the record's text, number fields and id, so every word searched for (or, for ~,
     // every letter) must be in one of them. Looser than the label match, never stricter, for labels built that way.
     private fun labelPrefilter(
         target: AdminEntityDescriptor,
-        filter: AdminSearchQuery.Filter,
+        parts: List<String>,
         param: String,
     ): Pair<String, Map<String, Any>> {
+        val numbers = target.attributes.filter { Number::class.java.isAssignableFrom(it.javaType.kotlin.javaObjectType) }
         val columns =
             target.attributes.filter(::isStringNonLob).map { "lower(t.${it.name})" } +
-                "lower(cast(t.${target.idAttribute} as String))"
-        val text = filter.value.lowercase()
-        val parts =
-            if (filter.fuzzy) {
-                text.filter(Char::isLetterOrDigit).toSet().map(Char::toString)
-            } else {
-                text.split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotEmpty).distinct()
-            }
+                (numbers.map { it.name } + target.idAttribute).distinct().map { "lower(cast(t.$it as String))" }
         val params = mutableMapOf<String, Any>()
         val where =
             parts
@@ -836,6 +843,25 @@ class AdminCrudService(
                 }.joinToString(" and ")
                 .ifEmpty { "1 = 1" }
         return where to params
+    }
+
+    private fun labelWords(filter: AdminSearchQuery.Filter): List<String> {
+        val text = filter.value.lowercase()
+        return if (filter.fuzzy) {
+            text.filter(Char::isLetterOrDigit).toSet().map(Char::toString)
+        } else {
+            text.split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotEmpty).distinct()
+        }
+    }
+
+    private fun hasLabelWord(
+        target: AdminEntityDescriptor,
+        word: String,
+    ): Boolean {
+        val (where, params) = labelPrefilter(target, listOf(word), "w")
+        val query = entityManager.createQuery("select t.${target.idAttribute} from ${target.jpaName} t where $where")
+        params.forEach { (name, value) -> query.setParameter(name, value) }
+        return query.setMaxResults(1).resultList.isNotEmpty()
     }
 
     private fun filterValue(
