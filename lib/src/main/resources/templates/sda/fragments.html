@@ -32,14 +32,106 @@
           <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
         </svg>
         <input
+          id="search-q"
           type="search"
           name="q"
-          placeholder="Search…"
+          placeholder="Search, or field=value"
           aria-label="Search"
-          class="input w-56 py-1.5 pl-7"
+          class="input w-64 py-1.5 pl-7"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="false"
+          aria-controls="search-suggestions"
+          autocomplete="off"
           th:value="${q}"
         />
+        <ul
+          id="search-suggestions"
+          role="listbox"
+          hidden
+          class="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-md border border-dj-border bg-dj-surface py-1 shadow-lg"
+        ></ul>
       </div>
+      <!-- Suggest "field=" for the word being typed, keeping any earlier terms: "id=2 po" offers "id=2 postalCode=" -->
+      <script th:inline="javascript">
+        (function () {
+          const fields = /*[[${searchFields}]]*/ [] || [];
+          const input = document.getElementById("search-q");
+          const list = document.getElementById("search-suggestions");
+          if (!input || !fields.length) return;
+          let options = [];
+          let active = -1;
+          const render = () => {
+            list.replaceChildren(
+              ...options.map((o, i) => {
+                const li = document.createElement("li");
+                li.id = "search-suggestion-" + i;
+                li.role = "option";
+                li.textContent = o.label;
+                li.className = "cursor-pointer truncate px-3 py-1.5 text-[13px] text-dj-fg hover:bg-dj-tint" + (i === active ? " bg-dj-tint" : "");
+                li.setAttribute("aria-selected", i === active);
+                // mousedown keeps focus in the input so blur doesn't close the list first
+                li.addEventListener("mousedown", (e) => {
+                  e.preventDefault();
+                  pick(i);
+                });
+                return li;
+              }),
+            );
+            list.hidden = !options.length;
+            input.setAttribute("aria-expanded", options.length > 0);
+            input.setAttribute("aria-activedescendant", active >= 0 ? "search-suggestion-" + active : "");
+          };
+          // Prefix matches first, then substrings ("code"), then letters in order ("pode" → postalCode); -1 = no match
+          const rank = (field, word) => {
+            if (field.startsWith(word)) return 0;
+            if (field.includes(word)) return 1;
+            let i = 0;
+            for (const c of field) if (c === word[i]) i++;
+            return i === word.length ? 2 : -1;
+          };
+          const suggest = () => {
+            const [, before, word] = input.value.match(/^(.*?)(\w*)$/s);
+            // No suggestions while typing a value ("id=2") or after a quote
+            options = /[=\"]\S*$/.test(input.value)
+              ? []
+              : fields
+                  .map((f) => ({ f, rank: rank(f.toLowerCase(), word.toLowerCase()) }))
+                  .filter((m) => m.rank >= 0)
+                  .sort((a, b) => a.rank - b.rank)
+                  .map(({ f }) => ({ label: f + "=", value: before + f + "=" }));
+            active = -1;
+            render();
+          };
+          const close = () => {
+            options = [];
+            render();
+          };
+          const pick = (i) => {
+            input.value = options[i].value;
+            input.setSelectionRange(input.value.length, input.value.length);
+            close();
+          };
+          input.addEventListener("input", suggest);
+          input.addEventListener("focus", suggest);
+          input.addEventListener("blur", close);
+          input.addEventListener("keydown", (e) => {
+            if (!options.length) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const n = options.length;
+              active = (active + (e.key === "ArrowDown" ? 1 : n - 1 + (active < 0 ? 1 : 0))) % n;
+              render();
+            } else if (e.key === "Enter" && active >= 0) {
+              e.preventDefault();
+              pick(active);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              close();
+            }
+          });
+        })();
+      </script>
       <button type="submit" class="btn-plain py-1.5">Search</button>
       <a th:if="${q != null and !#strings.isEmpty(q)}" th:href="@{${clearUrl}}" class="link text-[13px]">Clear</a>
     </th:block>

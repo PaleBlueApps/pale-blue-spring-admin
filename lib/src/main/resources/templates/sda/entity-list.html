@@ -23,7 +23,8 @@
         </a>
       </div>
 
-      <div class="module">
+      <!-- overflow-visible so the search suggestions can extend past the card -->
+      <div class="module !overflow-visible">
         <form th:action="@{${listUrl}}" method="get" class="card-header">
           <input type="hidden" name="page" value="0" />
           <input type="hidden" name="sort" th:value="${sort}" th:if="${sort}" />

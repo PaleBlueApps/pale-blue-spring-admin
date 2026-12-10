@@ -1,0 +1,136 @@
+package com.paleblueapps.springadminexample.example
+
+import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.jdbc.Sql
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import java.nio.file.Files
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Sql(scripts = ["/data.sql"], executionPhase = Sql.ExecutionPhase.BEFORE_TEST_METHOD)
+class AdminSearchFlowTest(
+    @param:Autowired private val mockMvc: MockMvc,
+) {
+    @Test
+    fun `filters by a text field, closest matches first`() {
+        val html =
+            mockMvc
+                .get("/admin/address") { param("q", "postalCode=94110") }
+                .andReturn()
+                .response.contentAsString
+        // 94110 contains the value; 94105 only has the same digits, so it comes after
+        assertTrue(html.indexOf("742 Valencia St") in 0 until html.indexOf("500 Howard St"))
+        assertFalse(html.contains("88 Bedford Ave"))
+    }
+
+    @Test
+    fun `a text filter matches letters in any order, ranked last`() {
+        val html =
+            mockMvc
+                .get("/admin/address") { param("q", "city=li") }
+                .andReturn()
+                .response.contentAsString
+        val berlin = html.indexOf("Torstra")
+        val milan = html.indexOf("Via Tortona 27")
+        assertTrue(berlin >= 0 && milan > berlin, "Berlin (contains li) before Milan (l and i, any order)")
+    }
+
+    @Test
+    fun `filters by id`() {
+        mockMvc.get("/admin/order") { param("q", "id=2") }.andExpect {
+            content { string(containsString("ORD-2026-1002")) }
+            content { string(not(containsString("ORD-2026-1001"))) }
+        }
+    }
+
+    @Test
+    fun `combines an enum filter with a linked record filter`() {
+        // Field names and enum values are case-insensitive; customer matches by id
+        mockMvc.get("/admin/order") { param("q", "STATUS=paid customer=2") }.andExpect {
+            content { string(containsString("ORD-2026-1004")) }
+            content { string(not(containsString("ORD-2026-1011"))) }
+        }
+    }
+
+    @Test
+    fun `combines a quoted filter with free text`() {
+        mockMvc.get("/admin/address") { param("q", "city=\"San Francisco\" howard") }.andExpect {
+            content { string(containsString("500 Howard St")) }
+            content { string(not(containsString("742 Valencia St"))) }
+        }
+    }
+
+    @Test
+    fun `a text filter matches its letters in order`() {
+        for (q in listOf("city=san", "city=aF")) {
+            mockMvc.get("/admin/address") { param("q", q) }.andExpect {
+                content { string(containsString("742 Valencia St")) }
+                content { string(not(containsString("88 Bedford Ave"))) }
+            }
+        }
+    }
+
+    @Test
+    fun `a value of the wrong type matches nothing`() {
+        mockMvc.get("/admin/address") { param("q", "id=abc") }.andExpect {
+            status { isOk() }
+            content { string(not(containsString("742 Valencia St"))) }
+        }
+    }
+
+    @Test
+    fun `filters a linked records list`() {
+        mockMvc.get("/admin/customer/1/rel/orders") { param("q", "id=2") }.andExpect {
+            content { string(containsString("ORD-2026-1002")) }
+            content { string(not(containsString("ORD-2026-1001"))) }
+        }
+    }
+
+    @Test
+    fun `OR matches either group and AND is optional`() {
+        mockMvc.get("/admin/address") { param("q", "city=madrid OR city=berlin AND country=de") }.andExpect {
+            content { string(containsString("Calle de Alcal")) }
+            content { string(containsString("Torstra")) }
+            content { string(not(containsString("14 Brick Lane"))) }
+        }
+    }
+
+    @Test
+    fun `OR works in a linked records list`() {
+        mockMvc.get("/admin/customer/1/rel/orders") { param("q", "id=1 OR id=2") }.andExpect {
+            content { string(containsString("ORD-2026-1001")) }
+            content { string(containsString("ORD-2026-1002")) }
+        }
+    }
+
+    @Test
+    fun `list page offers field names for suggestions`() {
+        mockMvc.get("/admin/address").andExpect {
+            content { string(containsString("\"postalCode\"")) }
+            content { string(containsString("id=\"search-suggestions\"")) }
+        }
+    }
+
+    companion object {
+        private val tempDirectory = Files.createTempDirectory("spring-admin-search-tests")
+        private val databaseFile = tempDirectory.resolve("app.sqlite3")
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun registerProperties(registry: DynamicPropertyRegistry) {
+            registry.add("spring.datasource.url") {
+                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on&date_class=TEXT"
+            }
+        }
+    }
+}

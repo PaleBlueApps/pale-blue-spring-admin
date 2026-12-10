@@ -1,0 +1,61 @@
+package com.paleblueapps.springadmin.core
+
+import com.paleblueapps.springadmin.core.AdminSearchQuery.Filter
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AdminSearchQueryTest {
+    private val fields = listOf("id", "postalCode", "city")
+
+    @Test
+    fun `splits filters from free text`() {
+        val parsed = AdminSearchQuery.parse("valencia id=22 POSTALCODE=94110", fields)
+        assertEquals(listOf(Filter("id", "22"), Filter("postalCode", "94110")), parsed.filters)
+        assertEquals("valencia", parsed.text)
+    }
+
+    @Test
+    fun `quoted values keep their spaces`() {
+        val parsed = AdminSearchQuery.parse("city=\"San Francisco\"", fields)
+        assertEquals(listOf(Filter("city", "San Francisco")), parsed.filters)
+        assertEquals("", parsed.text)
+    }
+
+    @Test
+    fun `unknown fields and empty values are not filters`() {
+        val parsed = AdminSearchQuery.parse("foo=bar id=", fields)
+        assertEquals(emptyList(), parsed.filters)
+        assertEquals("foo=bar", parsed.text)
+    }
+
+    @Test
+    fun `a quoted term is literal text, not a filter`() {
+        val parsed = AdminSearchQuery.parse("\"city=san\"", fields)
+        assertEquals(emptyList(), parsed.filters)
+        assertEquals("city=san", parsed.text)
+    }
+
+    @Test
+    fun `splits on upper-case OR and ignores AND`() {
+        val groups = AdminSearchQuery.parseGroups("id=1 AND valencia OR city=\"San OR Jose\" OR", fields)
+        assertEquals(2, groups.size)
+        assertEquals(listOf(Filter("id", "1")), groups[0].filters)
+        assertEquals("valencia", groups[0].text)
+        assertEquals(listOf(Filter("city", "San OR Jose")), groups[1].filters)
+    }
+
+    @Test
+    fun `lower-case or and quoted OR are plain text`() {
+        val groups = AdminSearchQuery.parseGroups("black or white \"OR\"", fields)
+        assertEquals(1, groups.size)
+        assertEquals("black or white OR", groups[0].text)
+    }
+
+    @Test
+    fun `ranks contains, then in order, then any order`() {
+        assertEquals(0, AdminSearchQuery.textMatchRank("Berlin", "LI"))
+        assertEquals(1, AdminSearchQuery.textMatchRank("Berlin", "bn"))
+        assertEquals(2, AdminSearchQuery.textMatchRank("Milan", "li"))
+        assertEquals(null, AdminSearchQuery.textMatchRank("Paris", "li"))
+    }
+}

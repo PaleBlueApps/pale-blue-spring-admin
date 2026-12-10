@@ -1,0 +1,91 @@
+package com.paleblueapps.springadmin.core
+
+/**
+ * A search box query split into `field=value` filters (e.g. `id=22 postalCode=94110`)
+ * and the remaining free text. Only names in [fields] count as filters (matched
+ * case-insensitively); anything else, like `foo=bar`, stays part of the free text.
+ * Values with spaces can be quoted: `city="San Francisco"`. Quoting the whole term,
+ * `"city=san"`, searches for that literal text instead of filtering.
+ *
+ * [parseGroups] splits a query on upper-case `OR` into groups that each must match
+ * fully; `AND` is optional since terms in a group already all have to match.
+ */
+data class AdminSearchQuery(
+    val filters: List<Filter>,
+    val text: String,
+) {
+    data class Filter(
+        val field: String,
+        val value: String,
+    )
+
+    companion object {
+        private val filterToken = Regex("""(?<!\S)(\w+)=("[^"]*"|\S*)""")
+
+        // A word, keeping quoted parts together: city="San Francisco" is one term
+        private val term = Regex("""(?:[^\s"]|"[^"]*")+""")
+
+        /**
+         * `a b OR c` → [a b], [c]: a record matches if every term of any group matches.
+         * Only bare upper-case OR/AND are operators; `or` and `"OR"` stay text.
+         * Groups with nothing to match (e.g. a trailing `OR`) are dropped.
+         */
+        fun parseGroups(
+            q: String?,
+            fields: Collection<String>,
+        ): List<AdminSearchQuery> {
+            if (q.isNullOrBlank()) return emptyList()
+            val groups = mutableListOf(mutableListOf<String>())
+            for (t in term.findAll(q).map { it.value }) {
+                when (t) {
+                    "OR" -> groups += mutableListOf<String>()
+                    "AND" -> Unit
+                    else -> groups.last() += t
+                }
+            }
+            return groups
+                .map { parse(it.joinToString(" "), fields) }
+                .filter { it.filters.isNotEmpty() || it.text.isNotBlank() }
+        }
+
+        /**
+         * How well [value] matches a text filter, case-insensitively: 0 contains [text] ("li" in "Berlin"),
+         * 1 has its letters in order ("bn" in "Berlin"), 2 has them in any order ("li" in "Milan"),
+         * null no match. Mirrors the database search in AdminCrudService.
+         */
+        fun textMatchRank(
+            value: String,
+            text: String,
+        ): Int? {
+            val v = value.lowercase()
+            val t = text.lowercase()
+            var from = 0
+            return when {
+                v.contains(t) -> 0
+                t.all { c -> v.indexOf(c, from).also { from = it + 1 } >= 0 } -> 1
+                t.all { it in v } -> 2
+                else -> null
+            }
+        }
+
+        fun parse(
+            q: String?,
+            fields: Collection<String>,
+        ): AdminSearchQuery {
+            if (q.isNullOrBlank()) return AdminSearchQuery(emptyList(), "")
+            val filters = mutableListOf<Filter>()
+            val text =
+                filterToken.replace(q) { match ->
+                    val field =
+                        fields.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) }
+                            ?: return@replace match.value
+                    val value = match.groupValues[2].removeSurrounding("\"")
+                    // A bare "id=" (just picked from the suggestions) filters nothing yet
+                    if (value.isNotBlank()) filters += Filter(field, value)
+                    ""
+                }
+            // Quotes left in the text only marked literal terms, so drop them before matching
+            return AdminSearchQuery(filters, text.replace("\"", "").trim().replace(Regex("""\s+"""), " "))
+        }
+    }
+}

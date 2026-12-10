@@ -5,6 +5,7 @@ import com.paleblueapps.springadmin.core.AdminCrudService
 import com.paleblueapps.springadmin.core.AdminEntityDescriptor
 import com.paleblueapps.springadmin.core.AdminEntityRegistry
 import com.paleblueapps.springadmin.core.AdminListScope
+import com.paleblueapps.springadmin.core.AdminSearchQuery
 import com.paleblueapps.springadmin.core.DataPage
 import com.paleblueapps.springadmin.core.PaginationInfo
 import jakarta.persistence.Column
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
 import org.springframework.web.util.UriUtils
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -102,6 +104,7 @@ class AdminEntityController(
         model.addAttribute("sort", sort)
         model.addAttribute("dir", dir)
         model.addAttribute("q", q)
+        model.addAttribute("searchFields", crud.filterableFields(desc))
         model.addAttribute("size", pageSize)
         model.addAttribute("pageSizes", pageSizeOptions())
         model.addAttribute("selectedAction", "")
@@ -817,6 +820,7 @@ class AdminEntityController(
         model.addAttribute("sort", sort)
         model.addAttribute("dir", dir)
         model.addAttribute("q", q)
+        model.addAttribute("searchFields", searchableColumns(attributeTitles, targetDesc))
         model.addAttribute("size", pageSize)
         model.addAttribute("pageSizes", pageSizeOptions())
 
@@ -840,33 +844,103 @@ class AdminEntityController(
         items.firstOrNull()?.let { registry.getByJavaType(it.javaClass) }
             ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Empty or unknown relation type")
 
+    // Computed fields aren't stored, so they can't be `field=value` filters
+    private fun searchableColumns(
+        attributeTitles: List<String>,
+        desc: AdminEntityDescriptor,
+    ): List<String> = attributeTitles.filterNot { it in desc.computedFields }
+
     private fun filterItems(
         items: List<Any>,
         attributeTitles: List<String>,
         q: String?,
         desc: AdminEntityDescriptor,
     ): List<Any> {
-        if (q.isNullOrBlank()) return items
-        val qlc = q.trim().lowercase()
-        return items.filter { elem ->
-            try {
-                val idVal = crud.getId(elem)?.toString()?.lowercase()
-                val idMatch = idVal?.contains(qlc) == true
-                val fieldMatch =
-                    attributeTitles.any { an ->
-                        // Text columns, plus linked records by the label their column shows
-                        when (val value = readAttributeValue(elem, an, desc)) {
-                            is String -> value
-                            null -> null
-                            else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
-                        }?.lowercase()?.contains(qlc) == true
-                    }
-                idMatch || fieldMatch
-            } catch (_: Exception) {
+        val groups = AdminSearchQuery.parseGroups(q, searchableColumns(attributeTitles, desc))
+        if (groups.isEmpty()) return items
+        // Same as the database search: all terms of any one OR group must match, best matches first
+        return items
+            .mapNotNull { elem ->
+                try {
+                    groups
+                        .filter { group -> matchesGroup(elem, group, attributeTitles, desc) }
+                        .minOfOrNull { group -> groupRank(elem, group, desc) }
+                        ?.let { elem to it }
+                } catch (_: Exception) {
+                    null
+                }
+            }.sortedBy { it.second }
+            .map { it.first }
+    }
+
+    private fun groupRank(
+        elem: Any,
+        group: AdminSearchQuery,
+        desc: AdminEntityDescriptor,
+    ): Int =
+        group.filters.sumOf { filter ->
+            (readAttributeValue(elem, filter.field, desc) as? String)
+                ?.let { AdminSearchQuery.textMatchRank(it, filter.value) } ?: 0
+        }
+
+    private fun matchesGroup(
+        elem: Any,
+        group: AdminSearchQuery,
+        attributeTitles: List<String>,
+        desc: AdminEntityDescriptor,
+    ): Boolean {
+        val filtersMatch =
+            group.filters.all { filter ->
+                matchesFilter(readAttributeValue(elem, filter.field, desc), filter.value)
+            }
+        val qlc = group.text.lowercase()
+        val idText = crud.getId(elem)?.toString()?.lowercase()
+        val textMatch =
+            qlc.isEmpty() ||
+                idText?.contains(qlc) == true ||
+                attributeTitles.any { an ->
+                    // Text columns, plus linked records by the label their column shows
+                    when (val value = readAttributeValue(elem, an, desc)) {
+                        is String -> value
+                        null -> null
+                        else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
+                    }?.lowercase()?.contains(qlc) == true
+                }
+        return filtersMatch && textMatch
+    }
+
+    // Same rules as the database search: text by its letters, numbers by value, links by id
+    private fun matchesFilter(
+        value: Any?,
+        raw: String,
+    ): Boolean =
+        when (value) {
+            null -> {
                 false
             }
+
+            is Number -> {
+                raw.toBigDecimalOrNull()?.let { BigDecimal(value.toString()).compareTo(it) == 0 } == true
+            }
+
+            is Boolean -> {
+                raw.lowercase() in if (value) setOf("true", "yes") else setOf("false", "no")
+            }
+
+            is String -> {
+                AdminSearchQuery.textMatchRank(value, raw) != null
+            }
+
+            is Enum<*> -> {
+                value.name.equals(raw, ignoreCase = true)
+            }
+
+            else -> {
+                // A linked record compares by id; anything else (dates, UUIDs) by its text form
+                runCatching { crud.getId(value)?.toString() }.getOrNull()?.equals(raw)
+                    ?: value.toString().equals(raw, ignoreCase = true)
+            }
         }
-    }
 
     private fun sortItems(
         items: List<Any>,
