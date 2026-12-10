@@ -12,6 +12,7 @@ import org.springframework.test.context.jdbc.Sql
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import java.nio.file.Files
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -119,6 +120,26 @@ class AdminSearchFlowTest(
             content { string(containsString("\"postalCode\"")) }
             content { string(containsString("id=\"search-suggestions\"")) }
         }
+    }
+
+    @Test
+    fun `a link filter given as text matches by label, best matches first`() {
+        val body =
+            mockMvc
+                .get("/admin/orderItem") { param("q", "product=Noie") }
+                .andExpect { status { isOk() } }
+                .andReturn()
+                .response.contentAsString
+        val ids =
+            Regex("href=\"/admin/orderItem/(\\d+)\"")
+                .findAll(body)
+                .map { it.groupValues[1] }
+                .distinct()
+                .toList()
+        // Noise-Cancelling Headphones has n…o…i…e in order, so its order items rank above
+        // products that only have those letters somewhere
+        assertEquals(listOf("1", "40"), ids.take(2))
+        assertTrue(ids.size > 2)
     }
 
     companion object {

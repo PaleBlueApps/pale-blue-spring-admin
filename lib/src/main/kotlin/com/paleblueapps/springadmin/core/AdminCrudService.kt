@@ -472,6 +472,24 @@ class AdminCrudService(
                     null
                 }
             when {
+                // A link given as text (product=noie) matches the label the list shows for it, like a text filter
+                value == null && isAssociation(attr) -> {
+                    val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, filter.value)
+                    if (ranked.isEmpty()) {
+                        conditions += "1 = 0"
+                    } else {
+                        val column = "x.${attr.name}.${registry.getByJavaType(attr.javaType)!!.idAttribute}"
+                        params[param] = ranked.keys.toList()
+                        conditions += "$column in :$param"
+                        val cases =
+                            ranked.entries.groupBy({ it.value }, { it.key }).toSortedMap().map { (rank, ids) ->
+                                rankParams["${param}r$rank"] = ids
+                                "when $column in :${param}r$rank then $rank"
+                            }
+                        ranks += "case ${cases.joinToString(" ")} else 3 end"
+                    }
+                }
+
                 // A value that can't be read as this field's type (e.g. id=abc) can't match anything
                 value == null -> {
                     conditions += "1 = 0"
@@ -515,6 +533,20 @@ class AdminCrudService(
         }
         return conditions
     }
+
+    // Labels come from toString(), which the database can't evaluate, so rank the linked rows here.
+    // ponytail: reads every row of the linked table; fine for admin-sized lookups, a label column if one gets big
+    private fun linkedIdsByLabel(
+        target: AdminEntityDescriptor,
+        text: String,
+    ): Map<Any, Int> =
+        entityManager
+            .createQuery("select t from ${target.jpaName} t", target.javaType)
+            .resultList
+            .mapNotNull { row ->
+                val rank = AdminSearchQuery.textMatchRank(row.toString(), text) ?: return@mapNotNull null
+                getId(row)?.let { it to rank }
+            }.toMap()
 
     private fun filterValue(
         attr: Attribute<*, *>,

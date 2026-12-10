@@ -879,8 +879,12 @@ class AdminEntityController(
         desc: AdminEntityDescriptor,
     ): Int =
         group.filters.sumOf { filter ->
-            (readAttributeValue(elem, filter.field, desc) as? String)
-                ?.let { AdminSearchQuery.textMatchRank(it, filter.value) } ?: 0
+            // Text columns, and linked records by their label
+            when (val value = readAttributeValue(elem, filter.field, desc)) {
+                is String -> value
+                null -> null
+                else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
+            }?.let { AdminSearchQuery.textMatchRank(it, filter.value) } ?: 0
         }
 
     private fun matchesGroup(
@@ -936,9 +940,12 @@ class AdminEntityController(
             }
 
             else -> {
-                // A linked record compares by id; anything else (dates, UUIDs) by its text form
-                runCatching { crud.getId(value)?.toString() }.getOrNull()?.equals(raw)
-                    ?: value.toString().equals(raw, ignoreCase = true)
+                // A linked record matches by id or by its label; anything else (dates, UUIDs) by its text form
+                if (registry.getByJavaType(value.javaClass) != null) {
+                    crud.getId(value)?.toString() == raw || AdminSearchQuery.textMatchRank(value.toString(), raw) != null
+                } else {
+                    value.toString().equals(raw, ignoreCase = true)
+                }
             }
         }
 
