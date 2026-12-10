@@ -177,8 +177,10 @@
           if (!input || !fields.length) return;
           let options = [];
           let active = -1;
+          // Whether the list is showing; set by suggest, cleared by close (Escape, blur, picking)
+          let open = false;
           const render = () => {
-            const showHint = !input.value.trim() && document.activeElement === input;
+            const showHint = open && !input.value.trim();
             const hintItem = document.createElement("li");
             hintItem.role = "presentation";
             hintItem.className = "flex items-start gap-2 border-b border-dj-hairline px-3 pb-2 pt-1 text-[12px] text-dj-quiet";
@@ -217,6 +219,7 @@
               }),
             );
             list.hidden = !options.length && !showHint;
+            if (!open) list.hidden = true;
             input.setAttribute("aria-expanded", options.length > 0);
             input.setAttribute("aria-activedescendant", active >= 0 ? "search-suggestion-" + active : "");
           };
@@ -252,10 +255,12 @@
                   .sort((a, b) => a.rank - b.rank)
                   .map(({ f }) => ({ label: f + "=", value: before + f + "=", tail }));
             active = -1;
+            open = true;
             render();
           };
           const close = () => {
             options = [];
+            open = false;
             render();
           };
           const pick = (i) => {
@@ -266,9 +271,16 @@
           };
           input.addEventListener("input", suggest);
           input.addEventListener("focus", suggest);
-          // Tabbing to the hint's "?" button keeps the list open
+          // Tabbing to the hint's "?" button keeps the list open; tabbing on past it closes the list
           input.addEventListener("blur", (e) => list.contains(e.relatedTarget) || close());
+          list.addEventListener("focusout", (e) => e.relatedTarget === input || list.contains(e.relatedTarget) || close());
           input.addEventListener("keydown", (e) => {
+            // Escape closes the hint too, even with no suggestions
+            if (e.key === "Escape" && !list.hidden) {
+              e.preventDefault();
+              close();
+              return;
+            }
             if (!options.length) return;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
@@ -278,9 +290,6 @@
             } else if (e.key === "Enter" && active >= 0) {
               e.preventDefault();
               pick(active);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              close();
             }
           });
         })();
