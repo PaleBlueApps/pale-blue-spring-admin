@@ -401,25 +401,31 @@ class AdminEntityController(
         }
     }
 
+    // [exclude] skips fields; [optionsCache] shares each linked entity's options across calls (inline rows)
     private fun buildEditFields(
         desc: AdminEntityDescriptor,
         found: Any?,
         createMode: Boolean,
+        exclude: Set<String> = emptySet(),
+        optionsCache: MutableMap<String, List<Map<String, String?>>> = mutableMapOf(),
     ): List<Map<String, Any?>> {
         val standardFields =
             desc.detailAttributes
                 .filterNot { createMode && desc.idGenerated && it.name == desc.idAttribute }
+                .filterNot { it.name in exclude }
                 .map { attr ->
                     val value = found?.let { readFieldValue(it, attr.name) }
                     val relationDesc = if (isAssociation(attr)) registry.getByJavaType(attr.javaType) else null
                     val relationOptions =
                         relationDesc
                             ?.let { related ->
-                                crud.listAll(related.entityName).map { option ->
-                                    mapOf(
-                                        "id" to crud.getId(option)?.toString(),
-                                        "label" to option.toString(),
-                                    )
+                                optionsCache.getOrPut(related.entityName) {
+                                    crud.listAll(related.entityName).map { option ->
+                                        mapOf(
+                                            "id" to crud.getId(option)?.toString(),
+                                            "label" to option.toString(),
+                                        )
+                                    }
                                 }
                             } ?: emptyList()
 
@@ -438,7 +444,7 @@ class AdminEntityController(
                 }
 
         val computedFields =
-            desc.computedFields.map { (name, method) ->
+            desc.computedFields.filterKeys { it !in exclude }.map { (name, method) ->
                 val value =
                     try {
                         found?.let { method.invoke(it) }
@@ -781,13 +787,14 @@ class AdminEntityController(
             val child = inline.relation.source
 
             // The link back to this record is implied, a generated id isn't typed in, and computed values can't be edited.
-            // ponytail: each row loads its own select options; share them if inlines get long
-            fun fields(row: Any?) =
-                buildEditFields(child, row, createMode = row == null).filterNot { field ->
-                    field["name"] == inline.relation.attribute ||
-                        (field["name"] == child.idAttribute && child.idGenerated) ||
-                        field["name"] in child.computedFields
-                }
+            // Every row shares one load of each select's options.
+            // ponytail: each row still renders every option; a searchable select if linked tables get big
+            val exclude =
+                setOf(inline.relation.attribute) + child.computedFields.keys +
+                    listOfNotNull(child.idAttribute.takeIf { child.idGenerated })
+            val options = mutableMapOf<String, List<Map<String, String?>>>()
+
+            fun fields(row: Any?) = buildEditFields(child, row, createMode = row == null, exclude = exclude, optionsCache = options)
             val blank = fields(null)
             val existing = found?.let { crud.listReferencing(inline.relation, it) }.orEmpty()
             mapOf(
