@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.MediaType
 import org.springframework.mock.web.MockHttpSession
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
@@ -95,6 +96,24 @@ class AdminSecurityTest(
             }.andExpect { redirectedUrl("/admin") }
         mockMvc.get("/admin/order") { session = adminSession }.andExpect { status { isOk() } }
         mockMvc.get("/brightcart-logo.svg") { session = adminSession }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `logging in to the admin returns to the admin, not to an app page`() {
+        val session = MockHttpSession()
+        // The app's login remembers this page to come back to
+        mockMvc
+            .get("/brightcart-logo.svg") {
+                this.session = session
+                accept = MediaType.TEXT_HTML
+            }.andExpect { redirectedUrl("/login") }
+        mockMvc
+            .post("/admin/login") {
+                this.session = session
+                param("username", "admin")
+                param("password", "admin")
+                with(csrf())
+            }.andExpect { redirectedUrl("/admin") }
     }
 
     @Test

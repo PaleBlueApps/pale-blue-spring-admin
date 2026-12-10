@@ -18,6 +18,7 @@ import org.springframework.security.web.authentication.logout.LogoutFilter
 import org.springframework.security.web.context.DelegatingSecurityContextRepository
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache
 
 /**
  * Logs in to the admin with the user from `spring.data.admin.security`, on the admin's own login page.
@@ -75,6 +76,8 @@ class AdminSecurityAutoConfiguration {
             }
             // Its own place in the session: the app's logins don't open the admin, and the admin's doesn't open the app
             .securityContext { it.securityContextRepository(adminContextRepository()) }
+            // And its own page to return to after logging in, never one of the app's
+            .requestCache { cache -> cache.requestCache(HttpSessionRequestCache().apply { setSessionAttrName(ADMIN_SAVED_REQUEST_KEY) }) }
             .logout {
                 it
                     .logoutUrl("$base/logout")
@@ -102,10 +105,23 @@ class AdminSecurityAutoConfiguration {
 // The ids Spring Security's default password encoder knows (PasswordEncoderFactories)
 private val encoderIds =
     listOf(
-        "bcrypt", "ldap", "MD4", "MD5", "noop", "pbkdf2", "pbkdf2@SpringSecurity_v5_8", "scrypt", "scrypt@SpringSecurity_v5_8",
-        "SHA-1", "SHA-256", "sha256", "argon2", "argon2@SpringSecurity_v5_8",
+        "bcrypt",
+        "ldap",
+        "MD4",
+        "MD5",
+        "noop",
+        "pbkdf2",
+        "pbkdf2@SpringSecurity_v5_8",
+        "scrypt",
+        "scrypt@SpringSecurity_v5_8",
+        "SHA-1",
+        "SHA-256",
+        "sha256",
+        "argon2",
+        "argon2@SpringSecurity_v5_8",
     )
 
 private const val ADMIN_CONTEXT_KEY = "SPRING_ADMIN_SECURITY_CONTEXT"
+private const val ADMIN_SAVED_REQUEST_KEY = "SPRING_ADMIN_SAVED_REQUEST"
 
 internal const val BUILT_IN_LOGIN = "com.paleblueapps.springadmin.builtInLogin"
