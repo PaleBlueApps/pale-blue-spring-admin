@@ -561,8 +561,8 @@ class AdminCrudService(
                     val text = value as String
                     val column = "lower(x.${attr.name})"
                     matched +=
-                        // One condition per distinct letter, capped like the number of terms
-                        text.toSet().take(AdminSearchQuery.MAX_TERMS).mapIndexed { i, c ->
+                        // One condition per distinct letter; the parser keeps the total within SQLite's limit
+                        text.toSet().mapIndexed { i, c ->
                             params["${param}c$i"] = "%${likeEscape(c.toString())}%"
                             "$column like :${param}c$i $LIKE_ESCAPE"
                         }
@@ -616,7 +616,7 @@ class AdminCrudService(
         val filters = AdminSearchQuery.parseGroups(q, fields).flatMap { it.filters }
         val tooMany =
             listOfNotNull(
-                "Only the first ${AdminSearchQuery.MAX_TERMS} terms were searched.".takeIf { AdminSearchQuery.tooManyTerms(q) },
+                "The search is too long, so only its first terms were searched.".takeIf { AdminSearchQuery.tooManyTerms(q) },
             )
         return problems + tooMany +
             filters

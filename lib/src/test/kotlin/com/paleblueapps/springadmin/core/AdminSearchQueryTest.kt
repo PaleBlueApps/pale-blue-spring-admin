@@ -152,6 +152,21 @@ class AdminSearchQueryTest {
     }
 
     @Test
+    fun `keeps terms within the condition budget`() {
+        val letters = "abcdefghijklmnopqrstuvwxyz012345"
+        val q = List(32) { "city~$letters" }.joinToString(" ")
+        assertEquals(
+            8,
+            AdminSearchQuery
+                .parseGroups(q, fields)
+                .single()
+                .filters.size,
+        )
+        assertTrue(AdminSearchQuery.tooManyTerms(q))
+        assertFalse(AdminSearchQuery.tooManyTerms("city~$letters x"))
+    }
+
+    @Test
     fun `a very long term does not overflow the stack`() {
         val groups = AdminSearchQuery.parseGroups("a".repeat(100_000) + " city=" + "b".repeat(100_000), fields)
         assertEquals(1, groups.size)

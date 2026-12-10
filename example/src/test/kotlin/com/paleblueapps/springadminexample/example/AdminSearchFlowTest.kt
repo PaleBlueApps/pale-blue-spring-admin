@@ -286,7 +286,13 @@ class AdminSearchFlowTest(
     fun `a very long query searches its first terms instead of failing`() {
         mockMvc.get("/admin/product") { param("q", List(1050) { "x" }.joinToString(" ")) }.andExpect {
             status { isOk() }
-            content { string(containsString("Only the first 32 terms were searched.")) }
+            content { string(containsString("only its first terms were searched.")) }
+        }
+        // 32 terms of 32 letters each would be over 1000 conditions
+        val letters = "abcdefghijklmnopqrstuvwxyz012345"
+        mockMvc.get("/admin/product") { param("q", List(32) { "name~$letters" }.joinToString(" ")) }.andExpect {
+            status { isOk() }
+            content { string(containsString("only its first terms were searched.")) }
         }
         mockMvc
             .get(

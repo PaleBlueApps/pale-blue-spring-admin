@@ -49,7 +49,30 @@ data class AdminSearchQuery(
         /** The most terms a search uses; [tooManyTerms] says when some were dropped. */
         const val MAX_TERMS = 32
 
-        fun tooManyTerms(q: String?) = q != null && term.findAll(q).drop(MAX_TERMS).any()
+        // Each term is a condition and a `~` filter one per distinct letter. SQLite refuses a query
+        // over 1000 conditions deep, so terms past this many are dropped, the same for every search.
+        private const val MAX_CONDITIONS = 256
+
+        fun tooManyTerms(q: String?) = q != null && keptTerms(q).size < term.findAll(q).count()
+
+        private fun keptTerms(q: String): List<String> {
+            var conditions = 0
+            return term
+                .findAll(q)
+                .map { it.value }
+                .take(MAX_TERMS)
+                .takeWhile { t ->
+                    val fuzzy = filterToken.matchEntire(t)?.takeIf { it.groupValues[2] == "~" }
+                    conditions += fuzzy?.let {
+                        it.groupValues[3]
+                            .removeSurrounding("\"")
+                            .lowercase()
+                            .toSet()
+                            .size
+                    } ?: 1
+                    conditions <= MAX_CONDITIONS
+                }.toList()
+        }
 
         /** Operators that compare, for numbers and dates. */
         val comparisons = setOf(">", ">=", "<", "<=")
@@ -201,7 +224,7 @@ data class AdminSearchQuery(
             if (q.isNullOrBlank()) return emptyList()
             val groups = mutableListOf(mutableListOf<String>())
             // Each term is a condition; too many make a query SQLite refuses (expression tree too large)
-            for (t in term.findAll(q).map { it.value }.take(MAX_TERMS)) {
+            for (t in keptTerms(q)) {
                 when (t) {
                     "OR" -> groups += mutableListOf<String>()
                     "AND" -> Unit
