@@ -96,8 +96,7 @@ class AdminCrudService(
                 .filter(String::isNotEmpty)
                 .distinct()
                 .mapNotNull { runCatching { convertId(it, desc.idType) }.getOrNull() }
-        // Within SQLite's limit on bound values
-        return ids.chunked(500).flatMap { fetchByIds(desc, it) }
+        return fetchByIds(desc, ids)
     }
 
     fun findById(
@@ -168,15 +167,18 @@ class AdminCrudService(
         desc: AdminEntityDescriptor,
         ids: List<Any>,
     ): List<Any> {
-        if (ids.isEmpty()) return emptyList()
+        // In chunks: databases cap how many values one query can take
         @Suppress("UNCHECKED_CAST")
         val rows =
-            entityManager
-                .createQuery("select x from ${desc.jpaName} x where x.${desc.idAttribute} in :ids", desc.javaType as Class<Any>)
-                .setParameter("ids", ids)
-                .withLinkedRecords(desc)
-                .resultList
-                .associateBy { getId(it) }
+            ids
+                .chunked(500)
+                .flatMap { chunk ->
+                    entityManager
+                        .createQuery("select x from ${desc.jpaName} x where x.${desc.idAttribute} in :ids", desc.javaType as Class<Any>)
+                        .setParameter("ids", chunk)
+                        .withLinkedRecords(desc)
+                        .resultList
+                }.associateBy { getId(it) }
         return ids.mapNotNull { rows[it] }
     }
 

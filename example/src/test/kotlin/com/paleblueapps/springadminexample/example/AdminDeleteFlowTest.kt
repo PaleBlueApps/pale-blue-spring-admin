@@ -11,7 +11,6 @@ import org.springframework.test.context.jdbc.Sql
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
-import org.springframework.util.LinkedMultiValueMap
 import java.nio.file.Files
 
 @SpringBootTest
@@ -82,6 +81,7 @@ class AdminDeleteFlowTest(
                 content { string(Matchers.containsString("Delete")) }
                 content { string(Matchers.containsString("Olivia Bennett")) }
                 content { string(Matchers.containsString("Liam Carter")) }
+                content { string(Matchers.containsString("name=\"selection\" value=\"1\n2\"")) }
             }
     }
 
@@ -89,11 +89,8 @@ class AdminDeleteFlowTest(
     fun `bulk delete removes selected objects and reports result`() {
         mockMvc
             .post("/admin/customer/delete") {
-                params =
-                    LinkedMultiValueMap<String, String>().apply {
-                        add("selectedIds", "13")
-                        add("selectedIds", "14")
-                    }
+                // As the confirmation page sends them: one field, one id per line
+                param("selection", "13\n14")
             }.andExpect {
                 status { is3xxRedirection() }
                 redirectedUrl("/admin/customer")

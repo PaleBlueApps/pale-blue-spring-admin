@@ -300,15 +300,16 @@ class AdminEntityController(
     fun bulkDelete(
         @PathVariable entity: String,
         @RequestParam(name = "selectedIds", required = false) selectedIds: List<String>?,
+        // The confirmation page's ids, one per line
+        @RequestParam(required = false) selection: String?,
         redirectAttributes: RedirectAttributes,
     ): String {
         val desc = getDescriptorOr404(entity)
         val ids =
-            selectedIds
-                ?.map(String::trim)
-                ?.filter(String::isNotEmpty)
-                ?.distinct()
-                .orEmpty()
+            (selectedIds.orEmpty() + selection?.lines().orEmpty())
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
 
         if (ids.isEmpty()) {
             redirectAttributes.addFlashAttribute(
