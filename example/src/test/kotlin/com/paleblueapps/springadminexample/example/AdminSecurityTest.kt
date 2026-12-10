@@ -32,6 +32,11 @@ class AdminSecurityTest(
     }
 
     @Test
+    fun `the app's own pages keep Spring Boot's default security`() {
+        mockMvc.get("/brightcart-logo.svg").andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
     fun `the login page shows a form with its CSRF token`() {
         mockMvc.get("/admin/login").andExpect {
             status { isOk() }

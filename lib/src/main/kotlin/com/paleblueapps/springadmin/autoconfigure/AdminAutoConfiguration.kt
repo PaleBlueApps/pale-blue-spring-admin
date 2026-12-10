@@ -28,7 +28,9 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
     havingValue = "true",
     matchIfMissing = true,
 )
-@ComponentScan(basePackages = ["com.paleblueapps.springadmin"])
+// Only the web package: scanning autoconfigure would load AdminSecurityAutoConfiguration too early
+// and switch off Spring Boot's default security for the app's own pages
+@ComponentScan(basePackages = ["com.paleblueapps.springadmin.web"])
 class AdminAutoConfiguration(
     props: AdminProperties,
 ) {
