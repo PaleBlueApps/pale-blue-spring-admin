@@ -56,76 +56,109 @@
       <dialog
         id="search-rules"
         aria-labelledby="search-rules-title"
-        class="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-dj-border bg-dj-surface p-0 text-dj-fg shadow-xl backdrop:bg-black/40"
+        class="m-auto w-[min(44rem,calc(100vw-2rem))] rounded-lg border border-dj-border bg-dj-surface p-0 text-dj-fg shadow-xl backdrop:bg-black/40"
       >
-        <div class="max-h-[80vh] overflow-y-auto p-5 text-[13px] leading-relaxed [&_code]:rounded [&_code]:bg-dj-tint [&_code]:px-1 [&_code]:text-[12px] [&_code]:text-dj-fg">
+        <div class="max-h-[80vh] overflow-auto p-5 text-[13px] leading-relaxed [&_code]:rounded [&_code]:bg-dj-tint [&_code]:px-1 [&_code]:text-[12px] [&_code]:text-dj-fg">
           <div class="mb-3 flex items-center justify-between gap-4">
             <h2 id="search-rules-title" class="text-[15px] font-semibold">Search rules</h2>
             <button type="button" data-close class="btn-plain px-2.5 py-1.5">Close</button>
           </div>
-          <dl class="space-y-3">
-            <div>
-              <dt class="font-medium">Words</dt>
-              <dd class="text-dj-quiet">
-                <code>wireless AUD-002</code> finds rows with every word in some field, not necessarily the same one. Quote a phrase to keep it
-                together: <code>"wireless mouse"</code>. A number also finds the row with that id.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">field=value</dt>
-              <dd class="text-dj-quiet">
-                Text contains the value, exact matches first: <code>city=li</code> finds Berlin and Dublin. Numbers, ids, choices and yes/no
-                match exactly: <code>status=paid</code>, <code>active=yes</code>. A linked record matches by id or by its name:
-                <code>customer=2</code>, <code>product=noise</code>.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">field~value</dt>
-              <dd class="text-dj-quiet">Text with the value's letters in any order, closest first: <code>city~li</code> also finds Milan.</dd>
-            </div>
-            <div>
-              <dt class="font-medium">field!=value</dt>
-              <dd class="text-dj-quiet">
-                Everything the same filter with = wouldn't find, including rows without a value: <code>status!=shipped</code>.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">&gt; &gt;= &lt; &lt;=</dt>
-              <dd class="text-dj-quiet">Compare numbers and dates: <code>price&gt;=100</code>, <code>createdAt&lt;2026-02</code>.</dd>
-            </div>
-            <div>
-              <dt class="font-medium">Dates</dt>
-              <dd class="text-dj-quiet">
-                A partial date covers its whole year, month or day: <code>createdAt=2026</code>, <code>createdAt=2026-02</code>,
-                <code>createdAt=2026-02-03</code>. Add a time with T: <code>createdAt&gt;=2026-02-03T10:00</code>.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">Empty values</dt>
-              <dd class="text-dj-quiet">
-                <code>phone=null</code> finds rows without one, <code>phone!=null</code> rows with one. Quote it to search for the word:
-                <code>name="null"</code>.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">Spaces</dt>
-              <dd class="text-dj-quiet">Quote values with spaces: <code>city="San Francisco"</code>.</dd>
-            </div>
-            <div>
-              <dt class="font-medium">OR</dt>
-              <dd class="text-dj-quiet">
-                <code>city=berlin OR city=madrid</code> finds either. Everything else must all match; AND is optional. Only upper-case OR and AND
-                count.
-              </dd>
-            </div>
-            <div th:if="${searchFields != null and !searchFields.isEmpty()}">
-              <dt class="font-medium">Fields here</dt>
-              <dd class="text-dj-quiet">
-                <th:block th:each="f, s : ${searchFields}"><code th:text="${f}">city</code><th:block th:unless="${s.last}">, </th:block></th:block>.
-                Field names ignore case.
-              </dd>
-            </div>
-          </dl>
+          <table class="w-full border-collapse text-left">
+            <thead>
+              <tr class="border-b border-dj-border text-[12px] text-dj-quiet">
+                <th scope="col" class="py-2 pr-3 font-medium">Rule</th>
+                <th scope="col" class="py-2 pr-3 font-medium">Example</th>
+                <th scope="col" class="py-2 font-medium">Finds</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Words</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>wireless AUD-002</code></td>
+                <td class="py-2 text-dj-quiet">Rows with every word in some field, not necessarily the same one</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Phrase</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>"wireless mouse"</code></td>
+                <td class="py-2 text-dj-quiet">The words together, in that order</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Number</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>7</code></td>
+                <td class="py-2 text-dj-quiet">Also the row with that id</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Text contains</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>city=li</code></td>
+                <td class="py-2 text-dj-quiet">Berlin and Dublin; exact matches first, then ones starting with it</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Exact</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>status=paid</code><br /><code>active=yes</code><br /><code>price=79.99</code></td>
+                <td class="py-2 text-dj-quiet">Numbers, ids, choices and yes/no match exactly</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Linked record</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>customer=2</code><br /><code>product=noise</code></td>
+                <td class="py-2 text-dj-quiet">By id, or by the name the list shows</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Any order</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>city~li</code></td>
+                <td class="py-2 text-dj-quiet">Text with those letters in any order, so Milan too; closest first</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Not</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>status!=shipped</code><br /><code>city!=berl</code></td>
+                <td class="py-2 text-dj-quiet">Everything = wouldn't find, including rows without a value</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Compare</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>price&gt;=100</code><br /><code>price&lt;50</code></td>
+                <td class="py-2 text-dj-quiet">Numbers and dates above or below; also &gt; and &lt;=</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Date</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>createdAt=2026</code><br /><code>createdAt=2026-02</code><br /><code>createdAt=2026-02-03</code></td>
+                <td class="py-2 text-dj-quiet">The whole year, month or day</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Date and time</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>createdAt&gt;=2026-02-03T10:00</code></td>
+                <td class="py-2 text-dj-quiet">From that minute on; write the time after a T</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Empty</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>phone=null</code><br /><code>phone!=null</code></td>
+                <td class="py-2 text-dj-quiet">Rows without a value, or with one</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">The word null</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>name="null"</code></td>
+                <td class="py-2 text-dj-quiet">Quoted, it is plain text</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Spaces</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>city="San Francisco"</code></td>
+                <td class="py-2 text-dj-quiet">Quote values with spaces</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Either</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>city=berlin OR city=madrid</code></td>
+                <td class="py-2 text-dj-quiet">Rows matching either side; only upper-case OR</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Both</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>status=paid customer=2</code></td>
+                <td class="py-2 text-dj-quiet">Everything else must all match; AND is optional</td>
+              </tr>
+            </tbody>
+          </table>
+          <p th:if="${searchFields != null and !searchFields.isEmpty()}" class="mt-3 text-dj-quiet">
+            Fields here:
+            <th:block th:each="f, s : ${searchFields}"><code th:text="${f}">city</code><th:block th:unless="${s.last}">, </th:block></th:block>.
+            Field names ignore case.
+          </p>
         </div>
       </dialog>
       <!-- Suggest "field=" for the word being typed, keeping any earlier terms: "id=2 po" offers "id=2 postalCode=";
