@@ -52,17 +52,26 @@
           class="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-md border border-dj-border bg-dj-surface py-1 shadow-lg"
         ></ul>
       </div>
-      <!-- Suggest "field=" for the word being typed, keeping any earlier terms: "id=2 po" offers "id=2 postalCode=" -->
+      <!-- Suggest "field=" for the word being typed, keeping any earlier terms: "id=2 po" offers "id=2 postalCode=";
+           after "status=" suggest that field's values. An empty box also shows the syntax. -->
       <script th:inline="javascript">
         (function () {
           const fields = /*[[${searchFields}]]*/ [] || [];
+          const values = /*[[${searchValues}]]*/ {} || {};
+          const hint = "city=berlin, price>=100, createdAt=2026-02, phone=null, status!=paid, name~hdphn, a OR b";
           const input = document.getElementById("search-q");
           const list = document.getElementById("search-suggestions");
           if (!input || !fields.length) return;
           let options = [];
           let active = -1;
           const render = () => {
+            const showHint = !input.value.trim() && document.activeElement === input;
+            const hintItem = document.createElement("li");
+            hintItem.role = "presentation";
+            hintItem.textContent = "Try " + hint;
+            hintItem.className = "border-b border-dj-hairline px-3 pb-2 pt-1 text-[12px] text-dj-quiet";
             list.replaceChildren(
+              ...(showHint ? [hintItem] : []),
               ...options.map((o, i) => {
                 const li = document.createElement("li");
                 li.id = "search-suggestion-" + i;
@@ -78,7 +87,7 @@
                 return li;
               }),
             );
-            list.hidden = !options.length;
+            list.hidden = !options.length && !showHint;
             input.setAttribute("aria-expanded", options.length > 0);
             input.setAttribute("aria-activedescendant", active >= 0 ? "search-suggestion-" + active : "");
           };
@@ -95,9 +104,18 @@
             const head = input.value.slice(0, input.selectionStart ?? input.value.length);
             const tail = input.value.slice(head.length);
             const [, before, word] = head.match(/^(.*?)(\w*)$/s);
-            // No suggestions while typing a value ("id=2"), inside a quote (odd number of quotes so far) or mid-word
+            // No suggestions inside a quote (odd number of quotes so far) or mid-word
             const inQuote = (head.match(/"/g) || []).length % 2 === 1;
-            options = inQuote || /[=\"]\S*$/.test(head) || /^\w/.test(tail)
+            // After "status=" or "active!=", that field's values
+            const typing = head.match(/(?:^|\s)(\w+)!?=(\w*)$/);
+            const field = typing && Object.keys(values).find((k) => k.toLowerCase() === typing[1].toLowerCase());
+            options = inQuote || /^\w/.test(tail)
+              ? []
+              : field
+              ? values[field]
+                  .filter((v) => v.startsWith(typing[2].toLowerCase()) && v !== typing[2].toLowerCase())
+                  .map((v) => ({ label: v, value: head.slice(0, head.length - typing[2].length) + v, tail }))
+              : /[=~<>!\"]\S*$/.test(head) // typing some other value
               ? []
               : fields
                   .map((f) => ({ f, rank: rank(f.toLowerCase(), word.toLowerCase()) }))
@@ -139,6 +157,10 @@
       </script>
       <button type="submit" class="btn-plain py-1.5">Search</button>
       <a th:if="${q != null and !#strings.isEmpty(q)}" th:href="@{${clearUrl}}" class="link text-[13px]">Clear</a>
+      <!-- Parts of the query that can't work as typed, e.g. an unknown field or id=abc -->
+      <ul th:if="${searchProblems != null and !searchProblems.isEmpty()}" id="search-problems" class="basis-full text-[12px] text-dj-delete" role="status">
+        <li th:each="p : ${searchProblems}" th:text="${p}">There's no field "foo", so it was searched as text.</li>
+      </ul>
     </th:block>
     <!-- "Made by Pale Blue" credit, shown in the sidebar (desktop) and at the end of the page (mobile) -->
     <p th:fragment="credit" class="flex items-center px-4 py-3 text-[12px] leading-none text-dj-quiet">

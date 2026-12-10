@@ -600,6 +600,74 @@ class AdminCrudService(
         return conditions
     }
 
+    /** What in a search box query can't work as typed, as messages for the person searching. */
+    fun searchProblems(
+        desc: AdminEntityDescriptor,
+        q: String?,
+        fields: Collection<String>,
+    ): List<String> {
+        val problems =
+            AdminSearchQuery.unknownFields(q, fields).map { name ->
+                // "cust" -> customer: the typed letters, in order
+                val close = fields.firstOrNull { (AdminSearchQuery.fuzzyRank(it, name) ?: 2) <= 1 }
+                "There's no field \"$name\", so it was searched as text." + (close?.let { " Did you mean $it?" } ?: "")
+            }
+        val filters = AdminSearchQuery.parseGroups(q, fields).flatMap { it.filters }
+        return problems +
+            filters
+                .mapNotNull { filter ->
+                    val attr = desc.detailAttributes.firstOrNull { it.name == filter.field } ?: return@mapNotNull null
+                    val ops = allowedOps(attr)
+                    when {
+                        filter.op !in ops -> {
+                            "${filter.field} can't use ${filter.op}; it takes ${ops.joinToString(" ")}."
+                        }
+
+                        filter.isNull || isAssociation(attr) || attr.javaType == String::class.java -> {
+                            null
+                        }
+
+                        AdminSearchQuery.isDate(attr.javaType) -> {
+                            if (AdminSearchQuery.dateRange(filter.value, attr.javaType) != null) {
+                                null
+                            } else {
+                                "\"${filter.value}\" isn't a date for ${filter.field}. Try 2026-02-03, 2026-02 or 2026."
+                            }
+                        }
+
+                        runCatching { filterValue(attr, filter.value) }.getOrNull() != null -> {
+                            null
+                        }
+
+                        else -> {
+                            "\"${filter.value}\" isn't a valid ${filter.field}." +
+                                (searchValues(attr)?.let { " Try ${it.joinToString(", ")}." } ?: "")
+                        }
+                    }
+                }.distinct()
+    }
+
+    /** The values a filter on [attr] can take, when there are few: enum names, or yes/no. */
+    fun searchValues(attr: Attribute<*, *>): List<String>? =
+        when {
+            attr.javaType.isEnum -> attr.javaType.enumConstants.map { (it as Enum<*>).name.lowercase() }
+            attr.javaType == Boolean::class.javaObjectType || attr.javaType == Boolean::class.javaPrimitiveType -> listOf("yes", "no")
+            else -> null
+        }
+
+    /** [searchValues] for each of [fields] that has them, for the search box's suggestions. */
+    fun searchValues(
+        desc: AdminEntityDescriptor,
+        fields: Collection<String>,
+    ): Map<String, List<String>> =
+        fields
+            .mapNotNull { name ->
+                desc.detailAttributes
+                    .firstOrNull { it.name == name }
+                    ?.let(::searchValues)
+                    ?.let { name to it }
+            }.toMap()
+
     /** The operators a filter on [attr] can use: comparisons for numbers and dates, ~ for text and links. */
     fun allowedOps(attr: Attribute<*, *>): Set<String> =
         when {

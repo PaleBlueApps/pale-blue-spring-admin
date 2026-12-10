@@ -229,6 +229,36 @@ class AdminSearchFlowTest(
         assertEquals(emptyList(), rowIds("/admin/order", "createdAt=soon", "order"))
     }
 
+    @Test
+    fun `explains parts of the query that can't work`() {
+        fun problems(
+            url: String,
+            q: String,
+        ) = mockMvc
+            .get(url) { param("q", q) }
+            .andReturn()
+            .response.contentAsString
+            .substringAfter("id=\"search-problems\"", "")
+        assertTrue(
+            problems(
+                "/admin/order",
+                "cust=olivia",
+            ).contains("no field &quot;cust&quot;, so it was searched as text. Did you mean customer?"),
+        )
+        assertTrue(problems("/admin/address", "id=abc").contains("&quot;abc&quot; isn&#39;t a valid id."))
+        assertTrue(problems("/admin/order", "status=lost").contains("Try pending, paid"))
+        assertTrue(problems("/admin/order", "createdAt=soon").contains("isn&#39;t a date for createdAt"))
+        assertTrue(problems("/admin/address", "city>m").contains("city can&#39;t use &gt;"))
+        assertEquals("", problems("/admin/order", "status!=paid createdAt>=2026-02 phone \"a=b\""))
+    }
+
+    @Test
+    fun `list page offers values for enum and yes-no fields`() {
+        mockMvc.get("/admin/product").andExpect {
+            content { string(containsString("\"active\":[\"yes\",\"no\"]")) }
+        }
+    }
+
     companion object {
         private val tempDirectory = Files.createTempDirectory("spring-admin-search-tests")
         private val databaseFile = tempDirectory.resolve("app.sqlite3")

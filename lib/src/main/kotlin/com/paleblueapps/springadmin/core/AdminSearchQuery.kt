@@ -129,6 +129,22 @@ data class AdminSearchQuery(
         // Possessive runs keep long terms from recursing once per character (StackOverflowError).
         private val term = Regex("""(?:[^\s"]++|"[^"]*+"?)++""")
 
+        /** Names typed as `name=value` (unquoted) that aren't in [fields], so they were searched as text. */
+        fun unknownFields(
+            q: String?,
+            fields: Collection<String>,
+        ): List<String> =
+            if (q.isNullOrBlank()) {
+                emptyList()
+            } else {
+                term
+                    .findAll(q)
+                    .mapNotNull { filterToken.matchEntire(it.value)?.groupValues?.get(1) }
+                    .filter { name -> fields.none { it.equals(name, ignoreCase = true) } }
+                    .distinct()
+                    .toList()
+            }
+
         /**
          * `a b OR c` → [a b], [c]: a record matches if every term of any group matches.
          * Only bare upper-case OR/AND are operators; `or` and `"OR"` stay text.

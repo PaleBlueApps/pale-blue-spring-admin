@@ -92,6 +92,11 @@ class AdminSearchQueryTest {
     }
 
     @Test
+    fun `finds unknown field names, not quoted ones`() {
+        assertEquals(listOf("cty"), AdminSearchQuery.unknownFields("cty=berlin city=x \"foo=bar\" a OR cty>2", fields))
+    }
+
+    @Test
     fun `a partial date is a range`() {
         val day = java.time.LocalDate.parse("2026-02-03")
         assertEquals(day to day.plusDays(1), AdminSearchQuery.dateRange("2026-02-03", java.time.LocalDate::class.java))
