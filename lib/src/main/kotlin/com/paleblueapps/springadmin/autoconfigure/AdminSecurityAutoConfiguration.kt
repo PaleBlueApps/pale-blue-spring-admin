@@ -56,7 +56,7 @@ class AdminSecurityAutoConfiguration {
             User
                 .withUsername(username)
                 // A password without a known {id} prefix is plain text, even one that starts with {
-                .password(if (encodedPassword.containsMatchIn(password)) password else "{noop}$password")
+                .password(if (encoderIds.any { password.startsWith("{$it}") }) password else "{noop}$password")
                 .roles(security.role)
                 .build()
         http
@@ -100,7 +100,11 @@ class AdminSecurityAutoConfiguration {
 }
 
 // The ids Spring Security's default password encoder knows (PasswordEncoderFactories)
-private val encodedPassword = Regex("""^\{(bcrypt|ldap|MD4|MD5|noop|pbkdf2|scrypt|SHA-1|SHA-256|sha256|argon2)(@SpringSecurity_v5_8)?}""")
+private val encoderIds =
+    listOf(
+        "bcrypt", "ldap", "MD4", "MD5", "noop", "pbkdf2", "pbkdf2@SpringSecurity_v5_8", "scrypt", "scrypt@SpringSecurity_v5_8",
+        "SHA-1", "SHA-256", "sha256", "argon2", "argon2@SpringSecurity_v5_8",
+    )
 
 private const val ADMIN_CONTEXT_KEY = "SPRING_ADMIN_SECURITY_CONTEXT"
 
