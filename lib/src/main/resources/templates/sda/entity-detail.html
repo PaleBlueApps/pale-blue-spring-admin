@@ -28,6 +28,7 @@
       <form id="entity-edit-form" th:action="@{${formAction}}" method="post">
         <div class="space-y-4">
         <input th:if="${_csrf != null}" type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+        <input th:if="${popup}" type="hidden" name="_popup" value="1" />
         <fieldset class="module">
           <div class="divide-y divide-dj-hairline">
             <div
@@ -106,6 +107,16 @@
                       Option
                     </option>
                   </select>
+                  <!-- Like Django's add-another: opens the linked record's add form in a popup, which selects the new record here -->
+                  <a
+                    th:if="${field['relationEntityName'] != null and field['readonly'] != true}"
+                    th:href="@{${basePath + '/' + field['relationEntityName'] + '/new'}(_popup=1)}"
+                    th:attr="data-add-related=${'field-' + field['name']}"
+                    target="_blank"
+                    class="add-link"
+                    th:title="${'Add another ' + field['label']}"
+                    >+ Add</a
+                  >
                   <a
                     th:if="${field['relationValue'] != null and field['relationEntityName'] != null}"
                     th:href="@{${basePath + '/' + field['relationEntityName'] + '/' + field['relationValue']}}"
@@ -122,7 +133,8 @@
         <div class="submit-row">
           <a th:if="${showDelete}" th:href="@{${listUrl + '/' + id + '/delete'}}" class="btn-danger">Delete</a>
           <div class="ml-auto flex flex-wrap items-center gap-3">
-            <a th:href="@{${listUrl}}" class="btn-ghost px-1">Cancel</a>
+            <a th:unless="${popup}" th:href="@{${listUrl}}" class="btn-ghost px-1">Cancel</a>
+            <button th:if="${popup}" type="button" class="btn-ghost px-1" onclick="window.close()">Cancel</button>
             <button type="submit" class="btn-primary" th:text="${submitLabel}">Save</button>
           </div>
         </div>
@@ -202,6 +214,32 @@
             e.returnValue = "";
           });
         }
+
+        // "+ Add" next to a linked record: open its add form in a popup; when saved, the popup
+        // sends back the new record, which is added to this select and chosen
+        const popups = new Map();
+        document.addEventListener("click", function (e) {
+          const link = e.target.closest && e.target.closest("a[data-add-related]");
+          if (!link) return;
+          e.preventDefault();
+          const select = document.getElementById(link.getAttribute("data-add-related"));
+          const win = window.open(link.href, "sda_add_" + select.id, "width=900,height=720,resizable=yes,scrollbars=yes");
+          if (win) {
+            popups.set(win, select);
+            win.focus();
+          } else {
+            window.location.href = link.href; // popups blocked
+          }
+        });
+        window.addEventListener("message", function (e) {
+          const select = popups.get(e.source);
+          if (e.origin !== window.location.origin || !select || !e.data || e.data.type !== "sda-added") return;
+          popups.delete(e.source);
+          const option = new Option(String(e.data.label), String(e.data.id), true, true);
+          select.add(option);
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+          select.focus();
+        });
 
         document.addEventListener(
           "click",

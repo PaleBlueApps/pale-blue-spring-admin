@@ -176,7 +176,8 @@
     class="page-bg flex h-screen flex-col overflow-hidden text-[14px] text-dj-fg antialiased [font-feature-settings:'ss01']"
     th:with="activeEntity=${parentDescriptor != null ? parentDescriptor.entityName : (descriptor != null ? descriptor.entityName : null)}"
   >
-    <header class="z-30 shrink-0 bg-dj-surface text-dj-fg">
+    <!-- A popup (an add form opened from another form) shows only the page itself -->
+    <header class="z-30 shrink-0 bg-dj-surface text-dj-fg" th:unless="${popup}">
       <div class="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
         <a class="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold tracking-tight text-dj-fg" th:href="@{${basePath}}">
           <img th:if="${logoUrl != null}" th:src="@{${logoUrl}}" alt="" class="h-7 w-7 shrink-0 rounded-[6px]" />
@@ -218,10 +219,10 @@
       </div>
     </header>
 
-    <div class="shrink-0 border-b border-dj-hairline bg-dj-surface px-4 py-2.5 sm:px-6" th:insert="${crumbs}"></div>
+    <div class="shrink-0 border-b border-dj-hairline bg-dj-surface px-4 py-2.5 sm:px-6" th:insert="${crumbs}" th:unless="${popup}"></div>
 
     <div class="flex min-h-0 flex-1">
-      <aside class="hidden w-60 shrink-0 overflow-hidden border-r border-dj-hairline bg-dj-surface md:flex md:flex-col">
+      <aside class="hidden w-60 shrink-0 overflow-hidden border-r border-dj-hairline bg-dj-surface md:flex md:flex-col" th:unless="${popup}">
         <!-- Only the entity list scrolls; the credit stays pinned to the bottom -->
         <div class="min-h-0 flex-1 overflow-y-auto">
         <p class="px-4 pb-1.5 pt-4 text-[12px] font-medium text-dj-quiet">Entities</p>
@@ -250,11 +251,11 @@
         <div th:if="${error}" class="alert-error mt-5" role="alert" th:text="${error}"></div>
         <div th:insert="${content}"></div>
         <!-- No sidebar on small screens, so the credit sits at the end of the page instead -->
-        <div class="mt-auto flex justify-center pt-6 md:hidden" th:insert="~{sda/fragments :: credit}"></div>
+        <div class="mt-auto flex justify-center pt-6 md:hidden" th:insert="~{sda/fragments :: credit}" th:unless="${popup}"></div>
       </main>
     </div>
     <script>
-      document.getElementById("theme-toggle").addEventListener("click", function () {
+      document.getElementById("theme-toggle")?.addEventListener("click", function () {
         var dark = !document.documentElement.classList.contains("dark");
         document.documentElement.classList.toggle("dark", dark);
         try {

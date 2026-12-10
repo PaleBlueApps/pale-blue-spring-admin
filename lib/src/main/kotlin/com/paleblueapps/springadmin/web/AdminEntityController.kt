@@ -119,14 +119,17 @@ class AdminEntityController(
         return "sda/entity-list"
     }
 
+    // _popup: the add form opened from another form's "+ Add" link, like Django's add-another popup
     @GetMapping("{entity}/new")
     fun createForm(
         @PathVariable entity: String,
+        @RequestParam("_popup", required = false) popup: String?,
         model: Model,
     ): String {
         val desc = getDescriptorOr404(entity)
 
         addCommonUiContext(model)
+        model.addAttribute("popup", popup != null)
         addEntityFormContext(
             model = model,
             desc = desc,
@@ -148,14 +151,23 @@ class AdminEntityController(
         @PathVariable entity: String,
         @RequestParam params: MultiValueMap<String, String>,
         redirectAttributes: RedirectAttributes,
+        model: Model,
     ): String {
         val desc = getDescriptorOr404(entity)
+        val popup = params.containsKey("_popup")
+        val newUrl = "${props.basePath}/${desc.entityName}/new" + if (popup) "?_popup=1" else ""
 
         return try {
-            val created = crud.create(entity, lastValues(params))
+            val created = crud.create(entity, lastValues(params).filterKeys { it != "_popup" })
             val createdId =
                 crud.getId(created)?.toString()
                     ?: throw IllegalStateException("Could not determine the new ${desc.displayName} identifier.")
+            if (popup) {
+                // Hands the new record to the form that opened the popup, which selects it
+                model.addAttribute("createdId", createdId)
+                model.addAttribute("createdLabel", created.toString())
+                return "sda/popup-response"
+            }
             redirectAttributes.addFlashAttribute(
                 "message",
                 "The ${desc.displayName} \"$createdId\" was created successfully.",
@@ -163,10 +175,10 @@ class AdminEntityController(
             "redirect:${props.basePath}/${desc.entityName}/$createdId"
         } catch (ex: IllegalArgumentException) {
             redirectAttributes.addFlashAttribute("error", ex.message ?: "Could not create ${desc.displayName}.")
-            "redirect:${props.basePath}/${desc.entityName}/new"
+            "redirect:$newUrl"
         } catch (ex: IllegalStateException) {
             redirectAttributes.addFlashAttribute("error", ex.message ?: "Could not create ${desc.displayName}.")
-            "redirect:${props.basePath}/${desc.entityName}/new"
+            "redirect:$newUrl"
         }
     }
 
