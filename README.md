@@ -16,6 +16,7 @@ A lightweight Spring Boot admin UI that auto-discovers your JPA entities and pro
 
 ## Requirements
 - Spring Boot 4.0+
+- Kotlin 2.2+, if your app is written in Kotlin
 - Spring Web
 - Spring Data JPA (and a working JPA provider + datasource)
 
