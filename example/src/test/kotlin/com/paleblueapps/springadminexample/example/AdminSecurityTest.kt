@@ -5,6 +5,10 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.mock.web.MockHttpSession
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.core.context.SecurityContextImpl
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -68,6 +72,29 @@ class AdminSecurityTest(
     @Test
     fun `the app's other users can't use the admin`() {
         mockMvc.get("/admin/order") { with(user("someone").roles("USER")) }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `the app's login and the admin's are kept apart`() {
+        // Signed in to the app as one of its own admins: not signed in to the admin
+        val appLogin =
+            SecurityContextImpl(
+                UsernamePasswordAuthenticationToken.authenticated("staff", null, listOf(SimpleGrantedAuthority("ROLE_ADMIN"))),
+            )
+        val appSession = MockHttpSession().apply { setAttribute("SPRING_SECURITY_CONTEXT", appLogin) }
+        mockMvc.get("/admin/order") { session = appSession }.andExpect { redirectedUrl("/admin/login") }
+
+        // Signed in to the admin: not signed in to the app
+        val adminSession = MockHttpSession()
+        mockMvc
+            .post("/admin/login") {
+                session = adminSession
+                param("username", "admin")
+                param("password", "admin")
+                with(csrf())
+            }.andExpect { redirectedUrl("/admin") }
+        mockMvc.get("/admin/order") { session = adminSession }.andExpect { status { isOk() } }
+        mockMvc.get("/brightcart-logo.svg") { session = adminSession }.andExpect { status { isUnauthorized() } }
     }
 
     @Test

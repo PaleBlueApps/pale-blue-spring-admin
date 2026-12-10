@@ -14,6 +14,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.core.userdetails.User
 import org.springframework.security.provisioning.InMemoryUserDetailsManager
 import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.context.DelegatingSecurityContextRepository
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository
 
 /**
  * Logs in to the admin with the user from `spring.data.admin.security`, on the admin's own login page.
@@ -68,9 +71,26 @@ class AdminSecurityAutoConfiguration {
                     .loginPage("$base/login")
                     .defaultSuccessUrl(base, false)
                     .failureUrl("$base/login?error")
-            }.logout { it.logoutUrl("$base/logout").logoutSuccessUrl("$base/login?logout") }
+            }
+            // Its own place in the session: the app's logins don't open the admin, and the admin's doesn't open the app
+            .securityContext { it.securityContextRepository(adminContextRepository()) }
+            .logout {
+                it
+                    .logoutUrl("$base/logout")
+                    .logoutSuccessUrl("$base/login?logout")
+                    // The session may hold the app's own login too
+                    .invalidateHttpSession(false)
+            }
             // Only the admin user: no falling through to the app's own users. CSRF stays on (the forms send the token).
             .authenticationManager(ProviderManager(DaoAuthenticationProvider(InMemoryUserDetailsManager(user))))
         return http.build()
     }
+
+    private fun adminContextRepository() =
+        DelegatingSecurityContextRepository(
+            RequestAttributeSecurityContextRepository(),
+            HttpSessionSecurityContextRepository().apply { setSpringSecurityContextKey(ADMIN_CONTEXT_KEY) },
+        )
 }
+
+private const val ADMIN_CONTEXT_KEY = "SPRING_ADMIN_SECURITY_CONTEXT"
