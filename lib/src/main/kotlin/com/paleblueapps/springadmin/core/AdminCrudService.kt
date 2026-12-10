@@ -826,26 +826,43 @@ class AdminCrudService(
             }.toMap()
     }
 
-    // A label is usually made of the record's text, number fields and id, so every word searched for (or, for ~,
-    // every letter) must be in one of them. Looser than the label match, never stricter, for labels built that way.
+    // A label is usually made of the record's text and number fields, id and linked records' names ("2 × Headphones"),
+    // so every word searched for (or, for ~, every letter) must be in one of them. Looser than the label match, never
+    // stricter, for labels built that way.
     private fun labelPrefilter(
         target: AdminEntityDescriptor,
         parts: List<String>,
         param: String,
     ): Pair<String, Map<String, Any>> {
-        val numbers = target.attributes.filter { Number::class.java.isAssignableFrom(it.javaType.kotlin.javaObjectType) }
-        val columns =
-            target.attributes.filter(::isStringNonLob).map { "lower(t.${it.name})" } +
-                (numbers.map { it.name } + target.idAttribute).distinct().map { "lower(cast(t.$it as String))" }
+        val links =
+            target.detailAttributes.filter(::isAssociation).mapNotNull { attr ->
+                registry.getByJavaType(attr.javaType)?.let { attr.name to it }
+            }
         val params = mutableMapOf<String, Any>()
         val where =
             parts
                 .mapIndexed { i, part ->
+                    val p = ":$param$i"
                     params["$param$i"] = "%${likeEscape(part)}%"
-                    columns.joinToString(" or ", "(", ")") { "$it like :$param$i $LIKE_ESCAPE" }
+                    val own = labelColumns(target, "t").map { "$it like $p $LIKE_ESCAPE" }
+                    val linked =
+                        links.map { (name, link) ->
+                            val inLink = labelColumns(link, "l$i").joinToString(" or ") { "$it like $p $LIKE_ESCAPE" }
+                            "t.$name.${link.idAttribute} in (select l$i.${link.idAttribute} from ${link.jpaName} l$i where $inLink)"
+                        }
+                    (own + linked).joinToString(" or ", "(", ")")
                 }.joinToString(" and ")
                 .ifEmpty { "1 = 1" }
         return where to params
+    }
+
+    private fun labelColumns(
+        desc: AdminEntityDescriptor,
+        alias: String,
+    ): List<String> {
+        val numbers = desc.attributes.filter { Number::class.java.isAssignableFrom(it.javaType.kotlin.javaObjectType) }
+        return desc.attributes.filter(::isStringNonLob).map { "lower($alias.${it.name})" } +
+            (numbers.map { it.name } + desc.idAttribute).distinct().map { "lower(cast($alias.$it as String))" }
     }
 
     private fun labelWords(filter: AdminSearchQuery.Filter): List<String> {
