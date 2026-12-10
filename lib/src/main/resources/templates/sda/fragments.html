@@ -52,6 +52,82 @@
           class="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-md border border-dj-border bg-dj-surface py-1 shadow-lg"
         ></ul>
       </div>
+      <!-- Every search rule, opened from the "?" next to the hint in the suggestions list -->
+      <dialog
+        id="search-rules"
+        aria-labelledby="search-rules-title"
+        class="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-dj-border bg-dj-surface p-0 text-dj-fg shadow-xl backdrop:bg-black/40"
+      >
+        <div class="max-h-[80vh] overflow-y-auto p-5 text-[13px] leading-relaxed [&_code]:rounded [&_code]:bg-dj-tint [&_code]:px-1 [&_code]:text-[12px] [&_code]:text-dj-fg">
+          <div class="mb-3 flex items-center justify-between gap-4">
+            <h2 id="search-rules-title" class="text-[15px] font-semibold">Search rules</h2>
+            <button type="button" data-close class="btn-plain px-2.5 py-1.5">Close</button>
+          </div>
+          <dl class="space-y-3">
+            <div>
+              <dt class="font-medium">Words</dt>
+              <dd class="text-dj-quiet">
+                <code>wireless AUD-002</code> finds rows with every word in some field, not necessarily the same one. Quote a phrase to keep it
+                together: <code>"wireless mouse"</code>. A number also finds the row with that id.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">field=value</dt>
+              <dd class="text-dj-quiet">
+                Text contains the value, exact matches first: <code>city=li</code> finds Berlin and Dublin. Numbers, ids, choices and yes/no
+                match exactly: <code>status=paid</code>, <code>active=yes</code>. A linked record matches by id or by its name:
+                <code>customer=2</code>, <code>product=noise</code>.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">field~value</dt>
+              <dd class="text-dj-quiet">Text with the value's letters in any order, closest first: <code>city~li</code> also finds Milan.</dd>
+            </div>
+            <div>
+              <dt class="font-medium">field!=value</dt>
+              <dd class="text-dj-quiet">
+                Everything the same filter with = wouldn't find, including rows without a value: <code>status!=shipped</code>.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">&gt; &gt;= &lt; &lt;=</dt>
+              <dd class="text-dj-quiet">Compare numbers and dates: <code>price&gt;=100</code>, <code>createdAt&lt;2026-02</code>.</dd>
+            </div>
+            <div>
+              <dt class="font-medium">Dates</dt>
+              <dd class="text-dj-quiet">
+                A partial date covers its whole year, month or day: <code>createdAt=2026</code>, <code>createdAt=2026-02</code>,
+                <code>createdAt=2026-02-03</code>. Add a time with T: <code>createdAt&gt;=2026-02-03T10:00</code>.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">Empty values</dt>
+              <dd class="text-dj-quiet">
+                <code>phone=null</code> finds rows without one, <code>phone!=null</code> rows with one. Quote it to search for the word:
+                <code>name="null"</code>.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">Spaces</dt>
+              <dd class="text-dj-quiet">Quote values with spaces: <code>city="San Francisco"</code>.</dd>
+            </div>
+            <div>
+              <dt class="font-medium">OR</dt>
+              <dd class="text-dj-quiet">
+                <code>city=berlin OR city=madrid</code> finds either. Everything else must all match; AND is optional. Only upper-case OR and AND
+                count.
+              </dd>
+            </div>
+            <div th:if="${searchFields != null and !searchFields.isEmpty()}">
+              <dt class="font-medium">Fields here</dt>
+              <dd class="text-dj-quiet">
+                <th:block th:each="f, s : ${searchFields}"><code th:text="${f}">city</code><th:block th:unless="${s.last}">, </th:block></th:block>.
+                Field names ignore case.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </dialog>
       <!-- Suggest "field=" for the word being typed, keeping any earlier terms: "id=2 po" offers "id=2 postalCode=";
            after "status=" suggest that field's values. An empty box also shows the syntax. -->
       <script th:inline="javascript">
@@ -178,82 +254,6 @@
       </script>
       <button type="submit" class="btn-plain py-1.5">Search</button>
       <a th:if="${q != null and !#strings.isEmpty(q)}" th:href="@{${clearUrl}}" class="link text-[13px]">Clear</a>
-      <!-- Every search rule, opened from the "?" next to the hint in the suggestions list -->
-      <dialog
-        id="search-rules"
-        aria-labelledby="search-rules-title"
-        class="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-dj-border bg-dj-surface p-0 text-dj-fg shadow-xl backdrop:bg-black/40"
-      >
-        <div class="max-h-[80vh] overflow-y-auto p-5 text-[13px] leading-relaxed [&_code]:rounded [&_code]:bg-dj-tint [&_code]:px-1 [&_code]:text-[12px] [&_code]:text-dj-fg">
-          <div class="mb-3 flex items-center justify-between gap-4">
-            <h2 id="search-rules-title" class="text-[15px] font-semibold">Search rules</h2>
-            <button type="button" data-close class="btn-plain px-2.5 py-1.5">Close</button>
-          </div>
-          <dl class="space-y-3">
-            <div>
-              <dt class="font-medium">Words</dt>
-              <dd class="text-dj-quiet">
-                <code>wireless AUD-002</code> finds rows with every word in some field, not necessarily the same one. Quote a phrase to keep it
-                together: <code>"wireless mouse"</code>. A number also finds the row with that id.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">field=value</dt>
-              <dd class="text-dj-quiet">
-                Text contains the value, exact matches first: <code>city=li</code> finds Berlin and Dublin. Numbers, ids, choices and yes/no
-                match exactly: <code>status=paid</code>, <code>active=yes</code>. A linked record matches by id or by its name:
-                <code>customer=2</code>, <code>product=noise</code>.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">field~value</dt>
-              <dd class="text-dj-quiet">Text with the value's letters in any order, closest first: <code>city~li</code> also finds Milan.</dd>
-            </div>
-            <div>
-              <dt class="font-medium">field!=value</dt>
-              <dd class="text-dj-quiet">
-                Everything the same filter with = wouldn't find, including rows without a value: <code>status!=shipped</code>.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">&gt; &gt;= &lt; &lt;=</dt>
-              <dd class="text-dj-quiet">Compare numbers and dates: <code>price&gt;=100</code>, <code>createdAt&lt;2026-02</code>.</dd>
-            </div>
-            <div>
-              <dt class="font-medium">Dates</dt>
-              <dd class="text-dj-quiet">
-                A partial date covers its whole year, month or day: <code>createdAt=2026</code>, <code>createdAt=2026-02</code>,
-                <code>createdAt=2026-02-03</code>. Add a time with T: <code>createdAt&gt;=2026-02-03T10:00</code>.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">Empty values</dt>
-              <dd class="text-dj-quiet">
-                <code>phone=null</code> finds rows without one, <code>phone!=null</code> rows with one. Quote it to search for the word:
-                <code>name="null"</code>.
-              </dd>
-            </div>
-            <div>
-              <dt class="font-medium">Spaces</dt>
-              <dd class="text-dj-quiet">Quote values with spaces: <code>city="San Francisco"</code>.</dd>
-            </div>
-            <div>
-              <dt class="font-medium">OR</dt>
-              <dd class="text-dj-quiet">
-                <code>city=berlin OR city=madrid</code> finds either. Everything else must all match; AND is optional. Only upper-case OR and AND
-                count.
-              </dd>
-            </div>
-            <div th:if="${searchFields != null and !searchFields.isEmpty()}">
-              <dt class="font-medium">Fields here</dt>
-              <dd class="text-dj-quiet">
-                <th:block th:each="f, s : ${searchFields}"><code th:text="${f}">city</code><th:block th:unless="${s.last}">, </th:block></th:block>.
-                Field names ignore case.
-              </dd>
-            </div>
-          </dl>
-        </div>
-      </dialog>
       <!-- Parts of the query that can't work as typed, e.g. an unknown field or id=abc -->
       <ul th:if="${searchProblems != null and !searchProblems.isEmpty()}" id="search-problems" class="basis-full text-[12px] text-dj-delete" role="status">
         <li th:each="p : ${searchProblems}" th:text="${p}">There's no field "foo", so it was searched as text.</li>
