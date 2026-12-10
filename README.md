@@ -8,6 +8,7 @@ A lightweight Spring Boot admin UI that auto-discovers your JPA entities and pro
 - Zero controller code in your app – auto-configuration wires everything
 - Auto-discovers JPA entities via the JPA metamodel
 - Full CRUD – create, update, and delete records (including bulk delete) directly from the UI, with forms auto-generated from your JPA annotations ([read more](https://www.paleblueapps.com/rockandnull/spring-boot-admin-crud-custom-ui/))
+- Edit related records inside their parent's form, like Django admin inlines (`@AdminInline`)
 - Thymeleaf-based UI for list and detail views
 - Configurable base path, title, and pagination
 - Optional index-page fragment slots for custom dashboard panels
@@ -108,7 +109,42 @@ class User(
 
 The annotation can be applied to functions or property getters. The `name` parameter defines the label shown in the UI.
 
-#### 5b) Add custom content to the admin index page
+#### 5b) Edit related records inside the parent form
+Mark a `@OneToMany(mappedBy = ...)` collection with `@AdminInline` and its records become an editable table in the parent's form, like an inline in Django admin. For example, an order's items can be added, changed and deleted while adding or editing the order:
+
+```kotlin
+import com.paleblueapps.springadmin.annotation.AdminInline
+
+@Entity
+class Order(
+    @Id @GeneratedValue
+    var id: Long? = null,
+    var orderNumber: String,
+    @AdminInline(extra = 1)
+    @OneToMany(mappedBy = "order")
+    var items: MutableList<OrderItem> = mutableListOf(),
+)
+
+@Entity
+class OrderItem(
+    @Id @GeneratedValue
+    var id: Long? = null,
+    @ManyToOne
+    var order: Order,
+    @ManyToOne
+    var product: Product,
+    var quantity: Int,
+)
+```
+
+- Each existing record is a row you can edit in place or tick to delete. `extra` sets how many blank rows are offered for new records (default 1), and **+ Add another** adds more. Blank rows left empty are ignored.
+- The link back to the parent (`order` above) isn't shown; it's set when saving.
+- The parent and all its rows are saved together: if any row is invalid or the database refuses it, nothing is saved and the form shows why.
+- The collection must be a `@OneToMany(mappedBy = ...)` of another admin entity.
+
+Inlines are opt-in because every row is shown and saved with the parent. Use them for records that belong to their parent and stay few, like order items. Larger or independent collections, like a customer's orders, are better left to the related records tables and their own pages.
+
+#### 5c) Add custom content to the admin index page
 You can inject Thymeleaf fragments before or after the entity list on the dashboard without overriding `sda/index.html`.
 
 **1. Configure the fragments in your `application.yml`**
