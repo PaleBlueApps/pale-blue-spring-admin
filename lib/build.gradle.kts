@@ -17,6 +17,15 @@ springBoot {
     buildInfo()
 }
 
+// This is a library: build a normal jar instead of an executable Spring Boot jar, which needs a main class
+tasks.bootJar {
+    enabled = false
+}
+
+tasks.jar {
+    archiveClassifier = ""
+}
+
 dependencies {
     implementation(libs.spring.boot.starter.webmvc)
     implementation(libs.jackson.module.kotlin)
