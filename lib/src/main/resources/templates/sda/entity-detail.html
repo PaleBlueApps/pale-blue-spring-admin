@@ -196,8 +196,8 @@
           const rows = inline.querySelector("[data-inline-rows]");
           const row = inline.querySelector("template[data-inline-template]").content.firstElementChild.cloneNode(true);
           // Only attributes, so a product named ROWINDEX keeps its name
-          row.querySelectorAll("[name], [id], [data-add-related]").forEach((el) => {
-            for (const attr of ["name", "id", "data-add-related"]) {
+          row.querySelectorAll("[name], [id], [data-add-related], [aria-controls]").forEach((el) => {
+            for (const attr of ["name", "id", "data-add-related", "aria-controls"]) {
               const v = el.getAttribute(attr);
               if (v) el.setAttribute(attr, v.replace("ROWINDEX", String(rows.rows.length)));
             }
@@ -206,17 +206,160 @@
           row.querySelector("input, select, textarea")?.focus();
         });
 
+        // Linked-record search boxes, like Django's autocomplete: typing asks the server for up to 20
+        // matches; pick one with the mouse, or the arrow keys and Enter. The hidden input next to the box
+        // holds the chosen id; leaving the box with its text cleared clears the choice, anything else
+        // typed but not picked goes back to the chosen record's name.
+        const ac = { input: null, results: [], more: false, active: -1, timer: 0, seq: 0 };
+        const acParts = (input) => {
+          const box = input.closest("[data-autocomplete]");
+          return { box, hidden: box.querySelector("[data-autocomplete-value]"), list: box.querySelector("[role=listbox]") };
+        };
+        const isAcInput = (el) => el && el.matches && el.matches("[data-autocomplete] input[role=combobox]") && !el.readOnly;
+        // The list is fixed to the window so the form's card doesn't clip it
+        const placeList = () => {
+          if (!ac.input) return;
+          const r = ac.input.getBoundingClientRect();
+          Object.assign(acParts(ac.input).list.style, { left: r.left + "px", top: r.bottom + 4 + "px", width: r.width + "px" });
+        };
+        const renderList = () => {
+          const input = ac.input;
+          const { list } = acParts(input);
+          const item = (text, cls) => {
+            const li = document.createElement("li");
+            li.role = "presentation";
+            li.textContent = text;
+            li.className = "px-3 py-1.5 text-[12px] text-dj-quiet " + (cls || "");
+            return li;
+          };
+          list.replaceChildren(
+            ...ac.results.map((r, i) => {
+              const li = document.createElement("li");
+              li.id = list.id + "-" + i;
+              li.role = "option";
+              li.textContent = r.label;
+              li.className = "cursor-pointer truncate px-3 py-1.5 text-[13px] text-dj-fg hover:bg-dj-tint" + (i === ac.active ? " bg-dj-tint" : "");
+              li.setAttribute("aria-selected", i === ac.active);
+              // mousedown keeps focus in the box, so leaving it doesn't undo the pick first
+              li.addEventListener("mousedown", (e) => {
+                e.preventDefault();
+                pick(input, r);
+              });
+              return li;
+            }),
+            ...(ac.results.length ? [] : [item(ac.failed ? "Couldn't load matches. Try again." : "No matches.")]),
+            ...(ac.more ? [item("Keep typing to narrow these down.", "border-t border-dj-hairline")] : []),
+          );
+          // Clicking the list (e.g. its scrollbar) keeps focus in the box
+          list.onmousedown = (e) => e.preventDefault();
+          list.hidden = false;
+          input.setAttribute("aria-expanded", "true");
+          input.setAttribute("aria-activedescendant", ac.active >= 0 ? list.id + "-" + ac.active : "");
+          placeList();
+        };
+        const closeList = () => {
+          if (!ac.input) return;
+          const { list } = acParts(ac.input);
+          list.hidden = true;
+          ac.input.setAttribute("aria-expanded", "false");
+          ac.input.removeAttribute("aria-activedescendant");
+          ac.input = null;
+        };
+        const search = async (input) => {
+          const { box } = acParts(input);
+          if (!box.dataset.url) return;
+          const seq = ++ac.seq;
+          const url = new URL(box.dataset.url, window.location.origin);
+          // Showing the chosen record's name: list everything, not just records like it
+          const term = input.value === (input.dataset.label || "") ? "" : input.value.trim();
+          url.searchParams.set("term", term);
+          let data;
+          try {
+            const response = await fetch(url, { headers: { Accept: "application/json" } });
+            data = response.ok ? await response.json() : null;
+          } catch (e) {
+            data = null;
+          }
+          // A newer search, or the box was left meanwhile
+          if (seq !== ac.seq || document.activeElement !== input) return;
+          ac.input = input;
+          ac.failed = !data;
+          ac.results = data ? data.results : [];
+          ac.more = data ? data.more : false;
+          ac.active = -1;
+          renderList();
+        };
+        const setOpenLink = (input, id) => {
+          const open = input.closest("[data-autocomplete]").parentElement.querySelector("[data-open-link]");
+          if (!open) return;
+          open.hidden = !id;
+          if (id) open.href = open.getAttribute("data-open-link") + "/" + encodeURIComponent(id);
+        };
+        const pick = (input, record) => {
+          const { hidden } = acParts(input);
+          hidden.value = record.id;
+          input.value = record.label;
+          input.dataset.label = record.label;
+          setOpenLink(input, record.id);
+          hidden.dispatchEvent(new Event("change", { bubbles: true }));
+          closeList();
+        };
+        document.addEventListener("focusin", (e) => isAcInput(e.target) && search(e.target));
+        document.addEventListener("input", (e) => {
+          if (!isAcInput(e.target)) return;
+          clearTimeout(ac.timer);
+          ac.timer = setTimeout(() => search(e.target), 200);
+        });
+        document.addEventListener("focusout", (e) => {
+          if (!isAcInput(e.target)) return;
+          const input = e.target;
+          const { hidden } = acParts(input);
+          ac.seq++; // drop a search still on its way
+          if (ac.input === input) closeList();
+          if (!input.value.trim()) {
+            if (hidden.value) {
+              hidden.value = "";
+              input.dataset.label = "";
+              setOpenLink(input, "");
+              hidden.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+            input.value = "";
+          } else {
+            input.value = input.dataset.label || "";
+          }
+        });
+        document.addEventListener("keydown", (e) => {
+          if (!isAcInput(e.target) || ac.input !== e.target) return;
+          const n = ac.results.length;
+          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) {
+            e.preventDefault();
+            ac.active = (ac.active + (e.key === "ArrowDown" ? 1 : n - 1 + (ac.active < 0 ? 1 : 0))) % n;
+            renderList();
+            document.getElementById(acParts(e.target).list.id + "-" + ac.active)?.scrollIntoView({ block: "nearest" });
+          } else if (e.key === "Enter") {
+            // Picking, not submitting the form
+            e.preventDefault();
+            if (ac.active >= 0) pick(e.target, ac.results[ac.active]);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.target.value = e.target.dataset.label || "";
+            closeList();
+          }
+        });
+        document.addEventListener("scroll", placeList, true);
+        window.addEventListener("resize", placeList);
+
         // "+ Add" next to a linked record: open its add form in a popup; when saved, the popup
-        // sends back the new record, which is added to this select and chosen
+        // sends back the new record, which is chosen in this search box
         const popups = new Map();
         document.addEventListener("click", function (e) {
           const link = e.target.closest && e.target.closest("a[data-add-related]");
           if (!link) return;
           e.preventDefault();
-          const select = document.getElementById(link.getAttribute("data-add-related"));
-          const win = window.open(link.href, "sda_add_" + select.id, "width=900,height=720,resizable=yes,scrollbars=yes");
+          const input = document.getElementById(link.getAttribute("data-add-related"));
+          const win = window.open(link.href, "sda_add_" + input.id, "width=900,height=720,resizable=yes,scrollbars=yes");
           if (win) {
-            popups.set(win, select);
+            popups.set(win, input);
             win.focus();
           } else if (!link.nextElementSibling?.matches("[data-popup-blocked]")) {
             // Popups blocked: stay on this form (leaving would lose its edits) and say why nothing opened
@@ -229,13 +372,10 @@
           }
         });
         window.addEventListener("message", function (e) {
-          const select = popups.get(e.source);
-          if (e.origin !== window.location.origin || !select || !e.data || e.data.type !== "sda-added") return;
+          const input = popups.get(e.source);
+          if (e.origin !== window.location.origin || !input || !e.data || e.data.type !== "sda-added") return;
           popups.delete(e.source);
-          const option = new Option(String(e.data.label), String(e.data.id), true, true);
-          select.add(option);
-          select.dispatchEvent(new Event("change", { bubbles: true }));
-          select.focus();
+          pick(input, { id: String(e.data.id), label: String(e.data.label) });
         });
 
         document.addEventListener(

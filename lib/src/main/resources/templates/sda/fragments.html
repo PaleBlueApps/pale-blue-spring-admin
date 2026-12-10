@@ -65,30 +65,38 @@
         />
       </span>
 
+      <!-- A linked record: a search box like Django's autocomplete, so its table is never loaded whole.
+           The hidden input holds the chosen id; the script in entity-detail.html fills the list as you type. -->
       <div th:if="${field['relation'] == true}" class="flex flex-wrap items-center gap-3">
-        <input
-          type="hidden"
-          th:name="${inputName}"
-          value=""
-          th:if="${field['required'] != true and field['readonly'] != true}"
-        />
-        <select
-          th:id="${inputId}" th:aria-label="${inline ? field['label'] : null}"
-          th:name="${inputName}"
-          th:disabled="${field['readonly']}"
-          th:required="${field['required'] == true and !inline}"
-          class="input min-w-0 flex-1"
+        <div
+          class="relative min-w-48 flex-1"
+          data-autocomplete
+          th:attr="data-url=${field['relationEntityName'] != null} ? @{${basePath + '/_autocomplete/' + field['relationEntityName']}} : null"
         >
-          <option value="" th:if="${field['required'] != true or inline}">---------</option>
-          <option
-            th:each="option : ${field['relationOptions']}"
-            th:value="${option['id']}"
-            th:selected="${option['id'] == field['relationValue']}"
-            th:text="${option['label']}"
-          >
-            Option
-          </option>
-        </select>
+          <input type="hidden" th:name="${inputName}" th:value="${field['relationValue']}" data-autocomplete-value />
+          <input
+            type="text"
+            th:id="${inputId}"
+            th:aria-label="${inline ? field['label'] : null}"
+            th:value="${field['relationLabel']}"
+            th:attr="data-label=${field['relationLabel']}"
+            th:readonly="${field['readonly']}"
+            th:required="${field['required'] == true and !inline}"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            th:aria-controls="${inputId + '-options'}"
+            autocomplete="off"
+            placeholder="Search…"
+            class="input w-full"
+          />
+          <ul
+            th:id="${inputId + '-options'}"
+            role="listbox"
+            hidden
+            class="fixed z-50 max-h-64 overflow-y-auto rounded-md border border-dj-border bg-dj-surface py-1 shadow-lg"
+          ></ul>
+        </div>
         <!-- Like Django's add-another: opens the linked record's add form in a popup, which selects the new record here -->
         <a
           th:if="${field['relationEntityName'] != null and field['readonly'] != true}"
@@ -100,8 +108,10 @@
           >+ Add</a
         >
         <a
-          th:if="${field['relationValue'] != null and field['relationEntityName'] != null}"
-          th:href="@{${basePath + '/' + field['relationEntityName'] + '/' + field['relationValue']}}"
+          th:if="${field['relationEntityName'] != null}"
+          th:href="${field['relationValue'] != null} ? @{${basePath + '/' + field['relationEntityName'] + '/' + field['relationValue']}} : '#'"
+          th:attr="data-open-link=@{${basePath + '/' + field['relationEntityName']}}"
+          th:hidden="${field['relationValue'] == null}"
           class="add-link"
           th:title="${'Open the selected ' + field['label']}"
           >✎ Open</a

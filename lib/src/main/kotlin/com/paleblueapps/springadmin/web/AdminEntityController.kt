@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
 import org.springframework.web.util.UriUtils
@@ -123,6 +124,24 @@ class AdminEntityController(
     }
 
     // _popup: the add form opened from another form's "+ Add" link, like Django's add-another popup
+    // Matches for a linked-record field as it's typed in, like Django's autocomplete: ?term=wire&page=0.
+    // The term searches like the list's search box; labels are the records' toString().
+    @GetMapping("_autocomplete/{entity}")
+    @ResponseBody
+    fun autocomplete(
+        @PathVariable entity: String,
+        @RequestParam(defaultValue = "") term: String,
+        @RequestParam(defaultValue = "0") page: Int,
+    ): Map<String, Any> {
+        getDescriptorOr404(entity)
+        val size = 20
+        val found = crud.list(entity, page.coerceIn(0, 10_000), size, q = term.takeIf { it.isNotBlank() })
+        return mapOf(
+            "results" to found.content.map { mapOf("id" to crud.getId(it)?.toString(), "label" to it.toString()) },
+            "more" to ((found.page + 1L) * size < found.totalElements),
+        )
+    }
+
     @GetMapping("{entity}/new")
     fun createForm(
         @PathVariable entity: String,
@@ -405,13 +424,12 @@ class AdminEntityController(
         }
     }
 
-    // [exclude] skips fields; [optionsCache] shares each linked entity's options across calls (inline rows)
+    // [exclude] skips fields. Linked records are searched as you type (see autocomplete), so only the chosen one's label is loaded.
     private fun buildEditFields(
         desc: AdminEntityDescriptor,
         found: Any?,
         createMode: Boolean,
         exclude: Set<String> = emptySet(),
-        optionsCache: MutableMap<String, List<Map<String, String?>>> = mutableMapOf(),
     ): List<Map<String, Any?>> {
         val standardFields =
             desc.detailAttributes
@@ -420,19 +438,6 @@ class AdminEntityController(
                 .map { attr ->
                     val value = found?.let { readFieldValue(it, attr.name) }
                     val relationDesc = if (isAssociation(attr)) registry.getByJavaType(attr.javaType) else null
-                    val relationOptions =
-                        relationDesc
-                            ?.let { related ->
-                                optionsCache.getOrPut(related.entityName) {
-                                    crud.listAll(related.entityName).map { option ->
-                                        mapOf(
-                                            "id" to crud.getId(option)?.toString(),
-                                            "label" to option.toString(),
-                                        )
-                                    }
-                                }
-                            } ?: emptyList()
-
                     mapOf(
                         "name" to attr.name,
                         "label" to AdminLabels.of(attr.name),
@@ -441,8 +446,8 @@ class AdminEntityController(
                         "required" to isFieldRequired(attr, desc, createMode),
                         "readonly" to (!createMode && attr.name == desc.idAttribute),
                         "relation" to (relationDesc != null),
-                        "relationOptions" to relationOptions,
                         "relationValue" to relationValue(relationDesc, value),
+                        "relationLabel" to value?.takeIf { relationDesc != null }?.toString(),
                         "relationEntityName" to relationDesc?.entityName,
                     )
                 }
@@ -463,8 +468,8 @@ class AdminEntityController(
                     "required" to false,
                     "readonly" to true,
                     "relation" to false,
-                    "relationOptions" to emptyList<Any>(),
                     "relationValue" to null,
+                    "relationLabel" to null,
                     "relationEntityName" to null,
                 )
             }
@@ -791,14 +796,11 @@ class AdminEntityController(
             val child = inline.relation.source
 
             // The link back to this record is implied, a generated id isn't typed in, and computed values can't be edited.
-            // Every row shares one load of each select's options.
-            // ponytail: each row still renders every option; a searchable select if linked tables get big
             val exclude =
                 setOf(inline.relation.attribute) + child.computedFields.keys +
                     listOfNotNull(child.idAttribute.takeIf { child.idGenerated })
-            val options = mutableMapOf<String, List<Map<String, String?>>>()
 
-            fun fields(row: Any?) = buildEditFields(child, row, createMode = row == null, exclude = exclude, optionsCache = options)
+            fun fields(row: Any?) = buildEditFields(child, row, createMode = row == null, exclude = exclude)
             val blank = fields(null)
             val existing = found?.let { crud.listReferencing(inline.relation, it) }.orEmpty()
             mapOf(

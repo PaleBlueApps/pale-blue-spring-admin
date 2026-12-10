@@ -130,17 +130,6 @@ class AdminCrudService(
         return query.resultList.mapNotNull { it?.toString() }
     }
 
-    fun listAll(entityKey: String): List<Any> {
-        val desc = findDescriptorOrThrow(entityKey)
-
-        @Suppress("UNCHECKED_CAST")
-        return entityManager
-            .createQuery(
-                "select x from ${desc.jpaName} x order by x.${desc.idAttribute} asc",
-                desc.javaType as Class<Any>,
-            ).resultList
-    }
-
     /** Entities of [relation.source] whose [relation.attribute] points at [parent], up to [limit] (0 = all). */
     fun listReferencing(
         relation: AdminInverseRelation,

@@ -65,6 +65,33 @@ class AdminEditFlowTest(
     }
 
     @Test
+    fun `a linked record is a search box showing only the chosen record`() {
+        // Order 1 is Olivia Bennett's; other customers aren't loaded into the page
+        mockMvc.get("/admin/order/1").andExpect {
+            content { string(Matchers.containsString("<input type=\"hidden\" name=\"customer\" value=\"1\" data-autocomplete-value")) }
+            content { string(Matchers.containsString("value=\"Olivia Bennett\"")) }
+            content { string(Matchers.containsString("data-url=\"/admin/_autocomplete/customer\"")) }
+            content { string(Matchers.not(Matchers.containsString("Liam Carter"))) }
+        }
+    }
+
+    @Test
+    fun `the search box finds records by the list's search, twenty at a time`() {
+        mockMvc.get("/admin/_autocomplete/product") { param("term", "wireless") }.andExpect {
+            status { isOk() }
+            // Matched in the name, or like the headphones, in the description
+            jsonPath("$.results[*].label") { value(Matchers.hasItems("True Wireless Earbuds", "Wireless Mouse")) }
+            jsonPath("$.results[0].id") { exists() }
+            jsonPath("$.more") { value(false) }
+        }
+        mockMvc.get("/admin/_autocomplete/orderItem").andExpect {
+            jsonPath("$.results.length()") { value(20) }
+            jsonPath("$.more") { value(true) }
+        }
+        mockMvc.get("/admin/_autocomplete/nope").andExpect { status { isNotFound() } }
+    }
+
+    @Test
     fun `the popup add form shows just the form and keeps the popup flag`() {
         mockMvc.get("/admin/customer/new") { param("_popup", "1") }.andExpect {
             status { isOk() }
@@ -188,8 +215,8 @@ class AdminEditFlowTest(
         mockMvc
             .get("/admin/product/1")
             .andExpect {
-                content { string(Matchers.containsString("name=\"category\"")) }
-                content { string(Matchers.matchesRegex("(?s).*value=\"2\"\\s+selected=\"selected\"\\s+>Computers</option>.*")) }
+                content { string(Matchers.containsString("name=\"category\" value=\"2\" data-autocomplete-value")) }
+                content { string(Matchers.containsString("value=\"Computers\"")) }
             }
     }
 
