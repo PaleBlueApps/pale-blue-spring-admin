@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.nio.file.Files
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @SpringBootTest
@@ -72,6 +73,19 @@ class AdminRelationListFlowTest(
                 content { string(Matchers.containsString("/admin/product/4")) }
                 content { string(Matchers.not(Matchers.containsString("/admin/product/5\""))) }
             }
+    }
+
+    @Test
+    fun `a collection keeps its own order`() {
+        // Customer.orders is @OrderBy("createdAt desc")
+        val page =
+            mockMvc
+                .get("/admin/customer/1/rel/orders")
+                .andReturn()
+                .response.contentAsString
+        val positions = listOf("ORD-2026-1002", "ORD-2026-1003", "ORD-2026-1001").map(page::indexOf)
+        assertEquals(positions.sorted(), positions)
+        assertTrue(positions.first() >= 0)
     }
 
     @Test

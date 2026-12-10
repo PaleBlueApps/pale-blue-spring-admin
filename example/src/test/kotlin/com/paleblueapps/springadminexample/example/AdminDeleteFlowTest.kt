@@ -141,21 +141,21 @@ class AdminDeleteFlowTest(
 
     @Test
     fun `select all on a linked records list picks only that record's rows`() {
-        // Olivia (1) has orders 1-3; the list sends her, not every id
-        mockMvc.get("/admin/customer/1/rel/orders").andExpect {
+        // Olivia (1) wrote reviews 1 and 3; the list sends her, not every id
+        mockMvc.get("/admin/customer/1/rel/review.customer").andExpect {
             content { string(Matchers.containsString("name=\"parentId\" value=\"1\"")) }
             content { string(Matchers.not(Matchers.containsString("class=\"all-row-selector\""))) }
         }
         mockMvc
-            .post("/admin/order/actions") {
+            .post("/admin/review/actions") {
                 param("action", "delete")
                 param("selectAllMatching", "true")
                 param("parentEntity", "customer")
                 param("parentId", "1")
-                param("rel", "orders")
+                param("rel", "review.customer")
             }.andExpect {
-                redirectedUrl("/admin/order/delete")
-                flash { attribute("selectedIds", listOf("1", "2", "3")) }
+                redirectedUrl("/admin/review/delete")
+                flash { attribute("selectedIds", listOf("1", "3")) }
             }
     }
 

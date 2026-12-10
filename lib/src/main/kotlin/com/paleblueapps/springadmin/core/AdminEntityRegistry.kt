@@ -73,11 +73,10 @@ class AdminEntityRegistry(
                 .entity(target.javaType)
                 .pluralAttributes
                 .find { it.name == name } ?: return null
-        val mappedBy =
-            (plural.javaMember as? AnnotatedElement)
-                ?.getAnnotation(OneToMany::class.java)
-                ?.mappedBy
-                ?.takeIf { it.isNotBlank() } ?: return null
+        val member = plural.javaMember as? AnnotatedElement ?: return null
+        // A collection that filters or orders its rows (e.g. @SQLRestriction("deleted = false")) is read as declared
+        if (member.annotations.any { it.annotationClass.simpleName in collectionShapers }) return null
+        val mappedBy = member.getAnnotation(OneToMany::class.java)?.mappedBy?.takeIf { it.isNotBlank() } ?: return null
         val source = getByJavaType(plural.elementType.javaType) ?: return null
         return AdminInverseRelation(source, mappedBy)
     }
@@ -189,3 +188,6 @@ data class AdminInverseRelation(
     // Used as the `{rel}` path segment, e.g. "userRole.user"
     val key: String get() = "${source.entityName}.$attribute"
 }
+
+// jakarta.persistence and org.hibernate.annotations names that change which rows a collection holds, or their order
+private val collectionShapers = setOf("OrderBy", "OrderColumn", "SQLOrder", "SQLRestriction", "Where", "Filter", "Filters")
