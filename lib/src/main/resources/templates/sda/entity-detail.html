@@ -218,8 +218,14 @@
           if (win) {
             popups.set(win, select);
             win.focus();
-          } else {
-            window.location.href = link.href; // popups blocked
+          } else if (!link.nextElementSibling?.matches("[data-popup-blocked]")) {
+            // Popups blocked: stay on this form (leaving would lose its edits) and say why nothing opened
+            const note = document.createElement("span");
+            note.setAttribute("data-popup-blocked", "");
+            note.setAttribute("role", "status");
+            note.className = "text-[12px] text-dj-delete";
+            note.textContent = "Your browser blocked the popup. Allow popups for this site, then try again.";
+            link.after(note);
           }
         });
         window.addEventListener("message", function (e) {
