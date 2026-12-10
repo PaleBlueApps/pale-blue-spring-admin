@@ -918,7 +918,8 @@ class AdminEntityController(
         // Like the database search: each word in some column, or a number that is the id
         val textMatch =
             group.words.map { it.lowercase() }.all { qlc ->
-                idText == qlc ||
+                // 007 is id 7, as in the database search
+                idText == qlc || (qlc.toLongOrNull() != null && qlc.toLongOrNull() == idText?.toLongOrNull()) ||
                     attributeTitles.any { an ->
                         // Text columns, plus linked records by the label their column shows
                         when (val value = readAttributeValue(elem, an, desc)) {
@@ -943,7 +944,12 @@ class AdminEntityController(
             }
 
             is Number -> {
-                raw.toBigDecimalOrNull()?.let { AdminSearchQuery.compare(BigDecimal(value.toString()), filter.op, it, it, true) } == true
+                // Whole-number fields take whole numbers only, as in the database search (quantity>=2.5 matches nothing)
+                val whole = value is Int || value is Long || value is Short || value is Byte
+                raw
+                    .toBigDecimalOrNull()
+                    ?.takeIf { !whole || raw.toLongOrNull() != null }
+                    ?.let { AdminSearchQuery.compare(BigDecimal(value.toString()), filter.op, it, it, true) } == true
             }
 
             is Comparable<*> if AdminSearchQuery.isDate(value.javaClass) -> {

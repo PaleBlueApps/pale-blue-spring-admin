@@ -254,6 +254,20 @@ class AdminSearchFlowTest(
     }
 
     @Test
+    fun `relation lists sorted in memory match like the database`() {
+        // Sorting by a linked column filters in memory; it must agree with the database search
+        fun both(q: String) =
+            rowIds("/admin/order/2/rel/items", q, "orderItem").toSet() to
+                rowIds("/admin/order/2/rel/items?sort=product", q, "orderItem").toSet()
+        for (q in listOf("quantity>=2.5", "quantity>=3", "003", "3")) {
+            val (db, memory) = both(q)
+            assertEquals(db, memory, q)
+        }
+        assertEquals(emptySet(), both("quantity>=2.5").first)
+        assertTrue("3" in both("003").first)
+    }
+
+    @Test
     fun `a very long query searches its first terms instead of failing`() {
         mockMvc.get("/admin/product") { param("q", List(1050) { "x" }.joinToString(" ")) }.andExpect {
             status { isOk() }
