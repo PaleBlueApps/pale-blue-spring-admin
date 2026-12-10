@@ -29,14 +29,15 @@ class AdminCrudService(
         sort: String? = null,
         dir: String? = null,
         q: String? = null,
+        scope: AdminListScope? = null,
     ): DataPage<Any> {
         val desc = findDescriptorOrThrow(entityKey)
 
         val safeSort = normalizeSort(desc, sort)
-        val search = buildSearchParts(desc, q)
+        val search = buildSearchParts(desc, q, scope)
 
         if (shouldSortInMemory(desc, safeSort)) {
-            val sorted = sortItems(fetchMatching(desc, search, q), safeSort, dir)
+            val sorted = sortItems(fetchMatching(desc, search), safeSort, dir)
             return paginate(sorted, page, size)
         }
 
@@ -58,7 +59,7 @@ class AdminCrudService(
                 desc.javaType as Class<Any>,
             )
         query.applyPaging(page = page, size = size)
-        query.applySearchParam(q = q, whereClause = search.whereClause)
+        query.applySearch(search)
 
         val result = query.resultList
 
@@ -71,7 +72,7 @@ class AdminCrudService(
                 append(search.whereClause)
             }
         val countQuery = entityManager.createQuery(countJpql, java.lang.Long::class.java)
-        countQuery.applySearchParam(q, search.whereClause)
+        countQuery.applySearch(search)
 
         val count = countQuery.singleResult.toLong()
         return DataPage(content = result, page = page, size = size, totalElements = count)
@@ -91,13 +92,14 @@ class AdminCrudService(
         sort: String? = null,
         dir: String? = null,
         q: String? = null,
+        scope: AdminListScope? = null,
     ): List<String> {
         val desc = findDescriptorOrThrow(entityKey)
         val safeSort = normalizeSort(desc, sort)
-        val search = buildSearchParts(desc, q)
+        val search = buildSearchParts(desc, q, scope)
 
         if (shouldSortInMemory(desc, safeSort)) {
-            return sortItems(fetchMatching(desc, search, q), safeSort, dir)
+            return sortItems(fetchMatching(desc, search), safeSort, dir)
                 .mapNotNull { getId(it)?.toString() }
         }
 
@@ -115,7 +117,7 @@ class AdminCrudService(
             }
 
         val query = entityManager.createQuery(queryString)
-        query.applySearchParam(q = q, whereClause = search.whereClause)
+        query.applySearch(search)
         return query.resultList.mapNotNull { it?.toString() }
     }
 
@@ -236,7 +238,6 @@ class AdminCrudService(
     private fun fetchMatching(
         desc: AdminEntityDescriptor,
         search: SearchParts,
-        q: String?,
     ): List<Any> {
         val queryString =
             buildString {
@@ -253,7 +254,7 @@ class AdminCrudService(
                 queryString,
                 desc.javaType as Class<Any>,
             )
-        query.applySearchParam(q = q, whereClause = search.whereClause)
+        query.applySearch(search)
         return query.resultList
     }
 
@@ -411,21 +412,32 @@ class AdminCrudService(
     private fun buildSearchParts(
         desc: AdminEntityDescriptor,
         q: String?,
+        scope: AdminListScope? = null,
     ): SearchParts {
-        if (q.isNullOrBlank()) return SearchParts()
+        val conditions = mutableListOf<String>()
+        scope?.let { conditions += "x.${it.attribute} = :scopeParent" }
+        var joinClause = ""
+        var text: String? = null
 
-        val rootFields = rootSearchableFields(desc)
-        val assoc = buildAssocSearch(desc)
+        if (!q.isNullOrBlank()) {
+            val rootFields = rootSearchableFields(desc)
+            val assoc = buildAssocSearch(desc)
 
-        val orParts = mutableListOf<String>()
-        if (rootFields.isNotEmpty()) {
-            orParts += rootFields.map { "lower(x.$it) like :q" }
+            val orParts = mutableListOf<String>()
+            if (rootFields.isNotEmpty()) {
+                orParts += rootFields.map { "lower(x.$it) like :q" }
+            }
+            if (assoc.joinClause.isNotBlank() && assoc.predicates.isNotEmpty()) {
+                orParts += assoc.predicates.map { "lower(${it.alias}.${it.field}) like :q" }
+            }
+            if (orParts.isNotEmpty()) {
+                joinClause = assoc.joinClause
+                conditions += "(" + orParts.joinToString(" or ") + ")"
+                text = "%" + q.trim().lowercase() + "%"
+            }
         }
-        if (assoc.joinClause.isNotBlank() && assoc.predicates.isNotEmpty()) {
-            orParts += assoc.predicates.map { "lower(${it.alias}.${it.field}) like :q" }
-        }
-        val where = if (orParts.isNotEmpty()) " where (" + orParts.joinToString(" or ") + ")" else ""
-        return SearchParts(joinClause = assoc.joinClause, whereClause = where)
+        val where = if (conditions.isEmpty()) "" else " where " + conditions.joinToString(" and ")
+        return SearchParts(joinClause = joinClause, whereClause = where, text = text, scopeParent = scope?.parent)
     }
 
     private fun rootSearchableFields(desc: AdminEntityDescriptor): Set<String> =
@@ -563,16 +575,14 @@ class AdminCrudService(
         size: Int,
     ) {
         if (size <= 0) return
-        firstResult = page.coerceAtLeast(0) * size
+        // Long math so a huge ?page= can't overflow into a negative offset
+        firstResult = (page.coerceAtLeast(0).toLong() * size).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         maxResults = size
     }
 
-    private fun Query.applySearchParam(
-        q: String?,
-        whereClause: String,
-    ) {
-        if (q.isNullOrBlank() || !whereClause.isNotBlank()) return
-        setParameter("q", "%" + q.trim().lowercase() + "%")
+    private fun Query.applySearch(search: SearchParts) {
+        search.text?.let { setParameter("q", it) }
+        search.scopeParent?.let { setParameter("scopeParent", it) }
     }
 
     private fun convertId(
@@ -598,6 +608,14 @@ private val temporalSortTypes: Set<Class<*>> =
 private data class SearchParts(
     val joinClause: String = "",
     val whereClause: String = "",
+    val text: String? = null,
+    val scopeParent: Any? = null,
+)
+
+/** Restricts a listing to rows whose [attribute] points at [parent], e.g. the reviews of one product. */
+data class AdminListScope(
+    val attribute: String,
+    val parent: Any,
 )
 
 private data class AssocPredicate(

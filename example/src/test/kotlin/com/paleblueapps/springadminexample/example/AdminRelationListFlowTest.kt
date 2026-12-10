@@ -64,6 +64,30 @@ class AdminRelationListFlowTest(
     }
 
     @Test
+    fun `relation list search matches a linked record by its label`() {
+        // Review 3 shows its product as "14\" Ultrabook"; review 1 is for headphones.
+        // Without a sort the rows are paged in the database; sorting by the product column filters in memory.
+        for (sort in listOf(null, "product")) {
+            mockMvc
+                .get("/admin/customer/1/rel/review.customer") {
+                    param("q", "ultrabook")
+                    sort?.let { param("sort", it) }
+                }.andExpect {
+                    status { isOk() }
+                    content { string(Matchers.containsString("Fast and light")) }
+                    content { string(Matchers.not(Matchers.containsString("Best headphones"))) }
+                }
+        }
+    }
+
+    @Test
+    fun `a huge page number shows an empty page instead of failing`() {
+        for (url in listOf("/admin/category/1/rel/product.category", "/admin/customer/1/rel/orders", "/admin/product")) {
+            mockMvc.get(url) { param("page", "100000000") }.andExpect { status { isOk() } }
+        }
+    }
+
+    @Test
     fun `relation list sorts inherited LocalDateTime values descending`() {
         val content =
             mockMvc

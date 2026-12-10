@@ -4,6 +4,8 @@ import com.paleblueapps.springadmin.autoconfigure.AdminProperties
 import com.paleblueapps.springadmin.core.AdminCrudService
 import com.paleblueapps.springadmin.core.AdminEntityDescriptor
 import com.paleblueapps.springadmin.core.AdminEntityRegistry
+import com.paleblueapps.springadmin.core.AdminListScope
+import com.paleblueapps.springadmin.core.DataPage
 import com.paleblueapps.springadmin.core.PaginationInfo
 import jakarta.persistence.Column
 import jakarta.persistence.JoinColumn
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
+import org.springframework.web.util.UriUtils
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -557,7 +560,9 @@ class AdminEntityController(
             attributeTitles.map { attr ->
                 val value = readPropertyValue(elem, attr) ?: return@map null
                 val valueDesc = registry.getByJavaType(value.javaClass) ?: return@map null
-                crud.getId(value)?.let { "${props.basePath}/${valueDesc.entityName}/$it" }
+                crud.getId(value)?.let {
+                    "${props.basePath}/${valueDesc.entityName}/" + UriUtils.encodePathSegment(it.toString(), Charsets.UTF_8)
+                }
             }
         }
 
@@ -737,7 +742,15 @@ class AdminEntityController(
         val pageSize = computePageSize(size)
 
         val inverse = registry.inverseRelations(parentDesc).find { it.key == rel }
-        val items = if (inverse != null) crud.listReferencing(inverse, parent) else loadRelationItems(parent, rel)
+        // Rows pointing at the parent can be many, so page them in the database when the sort allows it.
+        // ponytail: sorting by a linked or computed column still loads every row; move it into the query if that gets slow
+        val pageInDb = inverse != null && (sort.isNullOrBlank() || inverse.source.attributes.any { it.name == sort })
+        val items =
+            when {
+                pageInDb -> emptyList()
+                inverse != null -> crud.listReferencing(inverse, parent)
+                else -> loadRelationItems(parent, rel)
+            }
         val targetDesc = inverse?.source ?: determineTargetDescriptor(items)
         val backReference =
             inverse?.attribute
@@ -747,13 +760,23 @@ class AdminEntityController(
         val attributeTitles =
             targetDesc.attributes.map { it.name } + associationColumns(targetDesc, backReference) + targetDesc.computedFields.keys
 
-        val filtered = filterItems(items, attributeTitles, q, targetDesc)
-        val sorted = sortItems(filtered, sort, dir, attributeTitles, targetDesc)
-        val dataPage = paginate(sorted, page, pageSize)
+        val dataPage: DataPage<Any>
+        val allRowIds: List<Any?>
+        if (pageInDb) {
+            val scope = AdminListScope(inverse!!.attribute, parent)
+            // Default to id order so pages stay stable, as the unpaged query did
+            val dbSort = sort?.takeIf { it.isNotBlank() } ?: targetDesc.idAttribute
+            dataPage = crud.list(targetDesc.entityName, page, pageSize, dbSort, dir, q, scope)
+            allRowIds = crud.listIds(targetDesc.entityName, dbSort, dir, q, scope)
+        } else {
+            val filtered = filterItems(items, attributeTitles, q, targetDesc)
+            val sorted = sortItems(filtered, sort, dir, attributeTitles, targetDesc)
+            dataPage = paginate(sorted, page, pageSize)
+            allRowIds = buildRowIds(sorted)
+        }
         val rows = buildRows(attributeTitles, dataPage.content, targetDesc)
         val rowIds = buildRowIds(dataPage.content)
         val cellLinks = buildCellLinks(attributeTitles, dataPage.content)
-        val allRowIds = buildRowIds(sorted)
 
         val listBaseUrl = props.basePath + "/" + parentDesc.entityName + "/" + id + "/rel/" + rel
         val paginationInfo = PaginationInfo.from(dataPage)
@@ -809,7 +832,12 @@ class AdminEntityController(
                 val idMatch = idVal?.contains(qlc) == true
                 val fieldMatch =
                     attributeTitles.any { an ->
-                        (readAttributeValue(elem, an, desc) as? String)?.lowercase()?.contains(qlc) == true
+                        // Text columns, plus linked records by the label their column shows
+                        when (val value = readAttributeValue(elem, an, desc)) {
+                            is String -> value
+                            null -> null
+                            else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
+                        }?.lowercase()?.contains(qlc) == true
                     }
                 idMatch || fieldMatch
             } catch (_: Exception) {
@@ -839,12 +867,13 @@ class AdminEntityController(
         items: List<Any>,
         page: Int,
         pageSize: Int,
-    ): com.paleblueapps.springadmin.core.DataPage<Any> {
+    ): DataPage<Any> {
         val total = items.size
-        val from = (page.coerceAtLeast(0) * pageSize).coerceAtMost(total)
+        // Long math so a huge ?page= can't overflow into a negative offset
+        val from = (page.coerceAtLeast(0).toLong() * pageSize).coerceAtMost(total.toLong()).toInt()
         val to = (from + pageSize).coerceAtMost(total)
         val pageContent = items.subList(from, to)
-        return com.paleblueapps.springadmin.core.DataPage(
+        return DataPage(
             content = pageContent,
             page = page,
             size = pageSize,
