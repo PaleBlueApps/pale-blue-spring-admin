@@ -163,7 +163,7 @@ class AdminEntityController(
 
         return try {
             val values = lastValues(params)
-            val created = crud.saveWithInlines(entity, null, parentValues(values), inlineRows(desc, values))
+            val created = crud.saveWithInlines(entity, null, parentValues(desc, values), inlineRows(desc, values))
             val createdId =
                 crud.getId(created)?.toString()
                     ?: throw IllegalStateException("Could not determine the new ${desc.displayName} identifier.")
@@ -347,7 +347,7 @@ class AdminEntityController(
 
         return try {
             val values = lastValues(params)
-            crud.saveWithInlines(entity, id, parentValues(values), inlineRows(desc, values))
+            crud.saveWithInlines(entity, id, parentValues(desc, values), inlineRows(desc, values))
             redirectAttributes.addFlashAttribute("message", "The ${desc.displayName} \"$id\" was saved successfully.")
             "redirect:${props.basePath}/${desc.entityName}/$id"
         } catch (ex: IllegalArgumentException) {
@@ -730,8 +730,15 @@ class AdminEntityController(
 
     private fun lastValues(params: MultiValueMap<String, String>): Map<String, String> = params.mapValues { it.value.last() }
 
-    // The record's own fields; inline rows (items-0-product) and markers (_popup) are read separately
-    private fun parentValues(values: Map<String, String>) = values.filterKeys { '-' !in it && !it.startsWith("_") }
+    // The record's own fields, by name, so a field called `_code` is kept; inline rows (items-0-product)
+    // and markers (_popup, _csrf) are left out
+    private fun parentValues(
+        desc: AdminEntityDescriptor,
+        values: Map<String, String>,
+    ): Map<String, String> {
+        val names = desc.detailAttributes.map { it.name }.toSet()
+        return values.filterKeys { it in names }
+    }
 
     // Rows of each inline table, posted as items-0-product, with items-0-_id and items-0-_delete
     private fun inlineRows(
@@ -748,7 +755,11 @@ class AdminEntityController(
                 .mapNotNull { i ->
                     val fields = values.filterKeys { it.startsWith("$prefix$i-") }.mapKeys { it.key.removePrefix("$prefix$i-") }
                     val id = fields["_id"]?.takeIf { it.isNotBlank() }
-                    val rowValues = fields.filterKeys { !it.startsWith("_") && it != inline.relation.attribute }
+                    val names =
+                        inline.relation.source.detailAttributes
+                            .map { it.name }
+                            .toSet() - inline.relation.attribute
+                    val rowValues = fields.filterKeys { it in names }
                     // A blank row left alone is skipped, like Django's unchanged extra forms
                     if (id == null && rowValues.values.all { it.isBlank() || it == "false" }) return@mapNotNull null
                     AdminInlineRow(inline, id, fields["_delete"] == "true", rowValues)
