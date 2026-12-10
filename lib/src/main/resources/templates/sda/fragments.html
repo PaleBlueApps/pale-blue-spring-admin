@@ -61,6 +61,10 @@
           const hint = "city=berlin, price>=100, createdAt=2026-02, phone=null, status!=paid, name~hdphn, a OR b";
           const input = document.getElementById("search-q");
           const list = document.getElementById("search-suggestions");
+          const rules = document.getElementById("search-rules");
+          rules?.querySelector("[data-close]")?.addEventListener("click", () => rules.close());
+          // A click on the backdrop (outside the panel) closes it too
+          rules?.addEventListener("click", (e) => e.target === rules && rules.close());
           if (!input || !fields.length) return;
           let options = [];
           let active = -1;
@@ -68,8 +72,24 @@
             const showHint = !input.value.trim() && document.activeElement === input;
             const hintItem = document.createElement("li");
             hintItem.role = "presentation";
-            hintItem.textContent = "Try " + hint;
-            hintItem.className = "border-b border-dj-hairline px-3 pb-2 pt-1 text-[12px] text-dj-quiet";
+            hintItem.className = "flex items-start gap-2 border-b border-dj-hairline px-3 pb-2 pt-1 text-[12px] text-dj-quiet";
+            const hintText = document.createElement("span");
+            hintText.className = "min-w-0 flex-1";
+            hintText.textContent = "Try " + hint;
+            const help = document.createElement("button");
+            help.type = "button";
+            help.textContent = "?";
+            help.setAttribute("aria-label", "All search rules");
+            help.title = "All search rules";
+            help.className =
+              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-dj-border text-[11px] font-semibold text-dj-fg hover:bg-dj-tint focus:outline-none focus-visible:ring-2 focus-visible:ring-dj-primary";
+            // mousedown keeps focus in the input so the list doesn't close before the click
+            help.addEventListener("mousedown", (e) => e.preventDefault());
+            help.addEventListener("click", () => {
+              close();
+              rules.showModal();
+            });
+            hintItem.append(hintText, help);
             list.replaceChildren(
               ...(showHint ? [hintItem] : []),
               ...options.map((o, i) => {
@@ -137,7 +157,8 @@
           };
           input.addEventListener("input", suggest);
           input.addEventListener("focus", suggest);
-          input.addEventListener("blur", close);
+          // Tabbing to the hint's "?" button keeps the list open
+          input.addEventListener("blur", (e) => list.contains(e.relatedTarget) || close());
           input.addEventListener("keydown", (e) => {
             if (!options.length) return;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -157,6 +178,82 @@
       </script>
       <button type="submit" class="btn-plain py-1.5">Search</button>
       <a th:if="${q != null and !#strings.isEmpty(q)}" th:href="@{${clearUrl}}" class="link text-[13px]">Clear</a>
+      <!-- Every search rule, opened from the "?" next to the hint in the suggestions list -->
+      <dialog
+        id="search-rules"
+        aria-labelledby="search-rules-title"
+        class="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-dj-border bg-dj-surface p-0 text-dj-fg shadow-xl backdrop:bg-black/40"
+      >
+        <div class="max-h-[80vh] overflow-y-auto p-5 text-[13px] leading-relaxed [&_code]:rounded [&_code]:bg-dj-tint [&_code]:px-1 [&_code]:text-[12px] [&_code]:text-dj-fg">
+          <div class="mb-3 flex items-center justify-between gap-4">
+            <h2 id="search-rules-title" class="text-[15px] font-semibold">Search rules</h2>
+            <button type="button" data-close class="btn-plain px-2.5 py-1.5">Close</button>
+          </div>
+          <dl class="space-y-3">
+            <div>
+              <dt class="font-medium">Words</dt>
+              <dd class="text-dj-quiet">
+                <code>wireless AUD-002</code> finds rows with every word in some field, not necessarily the same one. Quote a phrase to keep it
+                together: <code>"wireless mouse"</code>. A number also finds the row with that id.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">field=value</dt>
+              <dd class="text-dj-quiet">
+                Text contains the value, exact matches first: <code>city=li</code> finds Berlin and Dublin. Numbers, ids, choices and yes/no
+                match exactly: <code>status=paid</code>, <code>active=yes</code>. A linked record matches by id or by its name:
+                <code>customer=2</code>, <code>product=noise</code>.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">field~value</dt>
+              <dd class="text-dj-quiet">Text with the value's letters in any order, closest first: <code>city~li</code> also finds Milan.</dd>
+            </div>
+            <div>
+              <dt class="font-medium">field!=value</dt>
+              <dd class="text-dj-quiet">
+                Everything the same filter with = wouldn't find, including rows without a value: <code>status!=shipped</code>.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">&gt; &gt;= &lt; &lt;=</dt>
+              <dd class="text-dj-quiet">Compare numbers and dates: <code>price&gt;=100</code>, <code>createdAt&lt;2026-02</code>.</dd>
+            </div>
+            <div>
+              <dt class="font-medium">Dates</dt>
+              <dd class="text-dj-quiet">
+                A partial date covers its whole year, month or day: <code>createdAt=2026</code>, <code>createdAt=2026-02</code>,
+                <code>createdAt=2026-02-03</code>. Add a time with T: <code>createdAt&gt;=2026-02-03T10:00</code>.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">Empty values</dt>
+              <dd class="text-dj-quiet">
+                <code>phone=null</code> finds rows without one, <code>phone!=null</code> rows with one. Quote it to search for the word:
+                <code>name="null"</code>.
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium">Spaces</dt>
+              <dd class="text-dj-quiet">Quote values with spaces: <code>city="San Francisco"</code>.</dd>
+            </div>
+            <div>
+              <dt class="font-medium">OR</dt>
+              <dd class="text-dj-quiet">
+                <code>city=berlin OR city=madrid</code> finds either. Everything else must all match; AND is optional. Only upper-case OR and AND
+                count.
+              </dd>
+            </div>
+            <div th:if="${searchFields != null and !searchFields.isEmpty()}">
+              <dt class="font-medium">Fields here</dt>
+              <dd class="text-dj-quiet">
+                <th:block th:each="f, s : ${searchFields}"><code th:text="${f}">city</code><th:block th:unless="${s.last}">, </th:block></th:block>.
+                Field names ignore case.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </dialog>
       <!-- Parts of the query that can't work as typed, e.g. an unknown field or id=abc -->
       <ul th:if="${searchProblems != null and !searchProblems.isEmpty()}" id="search-problems" class="basis-full text-[12px] text-dj-delete" role="status">
         <li th:each="p : ${searchProblems}" th:text="${p}">There's no field "foo", so it was searched as text.</li>

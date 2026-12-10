@@ -109,6 +109,7 @@ class AdminSearchFlowTest(
         mockMvc.get("/admin/address").andExpect {
             content { string(containsString("\"postalCode\"")) }
             content { string(containsString("id=\"search-suggestions\"")) }
+            content { string(containsString("id=\"search-rules\"")) }
         }
     }
 
