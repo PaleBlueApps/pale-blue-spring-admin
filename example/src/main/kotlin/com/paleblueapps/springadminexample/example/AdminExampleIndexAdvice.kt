@@ -44,7 +44,7 @@ class AdminExampleIndexAdvice(
     fun lowStockProducts(): List<Product> =
         em
             .createQuery(
-                "select p from Product p where p.active = true and p.stockQuantity < 20 order by p.stockQuantity",
+                "select p from Product p join fetch p.category where p.active = true and p.stockQuantity < 20 order by p.stockQuantity",
                 Product::class.java,
             ).setMaxResults(5)
             .resultList
@@ -52,8 +52,10 @@ class AdminExampleIndexAdvice(
     @ModelAttribute("recentOrders")
     fun recentOrders(): List<Order> =
         em
-            .createQuery("select o from CustomerOrder o join fetch o.customer order by o.createdAt desc", Order::class.java)
-            .setMaxResults(5)
+            .createQuery(
+                "select o from CustomerOrder o join fetch o.customer left join fetch o.shippingAddress order by o.createdAt desc",
+                Order::class.java,
+            ).setMaxResults(5)
             .resultList
 
     private fun count(jpql: String): Long = em.createQuery(jpql, Long::class.javaObjectType).singleResult
