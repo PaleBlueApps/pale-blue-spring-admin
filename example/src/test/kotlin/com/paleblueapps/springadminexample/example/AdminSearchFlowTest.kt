@@ -183,6 +183,12 @@ class AdminSearchFlowTest(
             }
     }
 
+    @Test
+    fun `a link filter whose matches all rank the same still lists them`() {
+        // Every Olivia match is an exact substring, so there is nothing to rank by
+        assertEquals(listOf("1", "2", "3"), rowIds("/admin/order", "customer=Olivia", "order"))
+    }
+
     companion object {
         private val tempDirectory = Files.createTempDirectory("spring-admin-search-tests")
         private val databaseFile = tempDirectory.resolve("app.sqlite3")

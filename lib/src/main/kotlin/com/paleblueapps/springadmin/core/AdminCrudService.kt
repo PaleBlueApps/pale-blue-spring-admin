@@ -504,7 +504,8 @@ class AdminCrudService(
                                 rankParams["${param}r$rank"] = ids
                                 "when $column in :${param}r$rank then $rank"
                             }
-                        ranks += if (cases.isEmpty()) "0" else "case ${cases.joinToString(" ")} else ${byRank.lastKey()} end"
+                        // One rank for every match orders nothing, and a bare `order by 0` is read as a column position
+                        if (cases.isNotEmpty()) ranks += "case ${cases.joinToString(" ")} else ${byRank.lastKey()} end"
                     }
                 }
 
