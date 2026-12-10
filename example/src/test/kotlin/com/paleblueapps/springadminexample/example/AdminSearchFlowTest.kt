@@ -190,6 +190,8 @@ class AdminSearchFlowTest(
         assertEquals(setOf("19"), rowIds("/admin/order", "createdAt>2026-03-24", "order").toSet())
         assertEquals(setOf("10", "14", "15", "19"), rowIds("/admin/order", "createdAt>=2026-03-24", "order").toSet())
         assertEquals(setOf("4", "21"), rowIds("/admin/order", "createdAt<=2026-01-03", "order").toSet())
+        assertEquals(listOf("1"), rowIds("/admin/order", "createdAt=2026-01-25T19:50:13.947", "order"))
+        assertEquals(listOf("2"), rowIds("/admin/order", "createdAt=\"2026-01-26 08:15:00\"", "order"))
     }
 
     @Test

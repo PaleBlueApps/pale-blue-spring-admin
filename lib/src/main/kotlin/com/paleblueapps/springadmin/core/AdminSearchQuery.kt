@@ -6,6 +6,7 @@ import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * A search box query split into `field=value` filters (e.g. `id=22 postalCode=94110`)
@@ -55,15 +56,40 @@ data class AdminSearchQuery(
 
         /**
          * The `[start, end)` a date filter value covers, as [type]: `2026` the whole year, `2026-02`
-         * the month, `2026-02-03` the day, `2026-02-03T10:00` the minute. Null if it isn't one.
+         * the month, `2026-02-03` the day, `2026-02-03T10:00` the minute. A full timestamp
+         * (`2026-02-03T10:00:00.5`, `2026-02-03T10:00:00Z`) is that millisecond. Null if it isn't one,
+         * or names a local time [zone]'s clocks skip.
          */
         fun dateRange(
             raw: String,
             type: Class<*>,
+            zone: ZoneId = ZoneId.systemDefault(),
         ): Pair<Comparable<*>, Comparable<*>>? {
+            val text = raw.replace(' ', 'T')
+            // With an offset it is one instant; a millisecond wide, the precision values are stored at
+            runCatching { OffsetDateTime.parse(text) }.getOrNull()?.let { t ->
+                val end = t.plus(1, ChronoUnit.MILLIS)
+                return when (type) {
+                    LocalDateTime::class.java -> {
+                        t.atZoneSameInstant(zone).toLocalDateTime() to
+                            end.atZoneSameInstant(zone).toLocalDateTime()
+                    }
+
+                    OffsetDateTime::class.java -> {
+                        t to end
+                    }
+
+                    Instant::class.java -> {
+                        t.toInstant() to end.toInstant()
+                    }
+
+                    else -> {
+                        null
+                    }
+                }
+            }
             val (start, end) =
                 runCatching {
-                    val text = raw.replace(' ', 'T')
                     when (text.length) {
                         4 -> {
                             LocalDate.of(text.toInt(), 1, 1).atStartOfDay().let { it to it.plusYears(1) }
@@ -90,17 +116,30 @@ data class AdminSearchQuery(
                         }
 
                         else -> {
-                            null
+                            LocalDateTime.parse(text).let { it to it.plus(1, ChronoUnit.MILLIS) }
                         }
                     }
                 }.getOrNull() ?: return null
-            val zone = ZoneId.systemDefault()
             return when (type) {
-                LocalDateTime::class.java -> start to end
-                LocalDate::class.java -> if (raw.length <= 10) start.toLocalDate() to end.toLocalDate() else null
-                OffsetDateTime::class.java -> start.atZone(zone).toOffsetDateTime() to end.atZone(zone).toOffsetDateTime()
-                Instant::class.java -> start.atZone(zone).toInstant() to end.atZone(zone).toInstant()
-                else -> null
+                LocalDateTime::class.java -> {
+                    start to end
+                }
+
+                LocalDate::class.java -> {
+                    if (raw.length <= 10) start.toLocalDate() to end.toLocalDate() else null
+                }
+
+                OffsetDateTime::class.java, Instant::class.java -> {
+                    // A time the clocks skip (2026-03-29T01:30 in London) never happened; atZone would move it an hour on
+                    if (zone.rules.getValidOffsets(start).isEmpty()) return null
+                    val s = start.atZone(zone).toOffsetDateTime()
+                    val e = end.atZone(zone).toOffsetDateTime()
+                    if (type == Instant::class.java) s.toInstant() to e.toInstant() else s to e
+                }
+
+                else -> {
+                    null
+                }
             }
         }
 

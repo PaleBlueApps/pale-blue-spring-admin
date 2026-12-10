@@ -109,6 +109,34 @@ class AdminSearchQueryTest {
     }
 
     @Test
+    fun `a full timestamp is that millisecond, with or without an offset`() {
+        val instant = java.time.Instant.parse("2026-02-03T10:00:00Z")
+        assertEquals(
+            instant to instant.plusMillis(1),
+            AdminSearchQuery.dateRange("2026-02-03T10:00:00Z", java.time.Instant::class.java),
+        )
+        val local = java.time.LocalDateTime.parse("2026-02-03T10:00:00.5")
+        assertEquals(
+            local to local.plusNanos(1_000_000),
+            AdminSearchQuery.dateRange("2026-02-03T10:00:00.5", java.time.LocalDateTime::class.java),
+        )
+    }
+
+    @Test
+    fun `a local time the clocks skip is not a date`() {
+        val london = java.time.ZoneId.of("Europe/London")
+        assertEquals(null, AdminSearchQuery.dateRange("2026-03-29T01:30", java.time.Instant::class.java, london))
+        // The day itself is fine, and 23 hours long
+        val (start, end) = AdminSearchQuery.dateRange("2026-03-29", java.time.Instant::class.java, london)!!
+        assertEquals(
+            23,
+            java.time.Duration
+                .between(start as java.time.Instant, end as java.time.Instant)
+                .toHours(),
+        )
+    }
+
+    @Test
     fun `compares against a range or a point`() {
         assertTrue(AdminSearchQuery.compare(5, "<=", 5, 5, point = true))
         assertFalse(AdminSearchQuery.compare(5, "<=", 3, 5, point = false))
