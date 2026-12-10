@@ -87,6 +87,11 @@ class AdminSearchQueryTest {
     }
 
     @Test
+    fun `free text splits into words, a quoted phrase is one`() {
+        assertEquals(listOf("wireless", "big mouse", "x"), AdminSearchQuery.parse("wireless \"big mouse\" id=1 x", fields).words)
+    }
+
+    @Test
     fun `a partial date is a range`() {
         val day = java.time.LocalDate.parse("2026-02-03")
         assertEquals(day to day.plusDays(1), AdminSearchQuery.dateRange("2026-02-03", java.time.LocalDate::class.java))

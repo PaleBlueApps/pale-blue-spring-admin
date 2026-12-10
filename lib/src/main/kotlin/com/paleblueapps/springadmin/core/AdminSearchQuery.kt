@@ -14,7 +14,8 @@ import java.time.ZoneId
  * Numbers and dates also compare: `price>=100`, `createdAt<2026-02`; a partial date covers
  * its whole year, month or day. `phone=null` finds rows without one, and `status!=shipped`
  * everything else, rows without a status included. Only names in [fields] count as filters (matched
- * case-insensitively); anything else, like `foo=bar`, stays part of the free text.
+ * case-insensitively); anything else, like `foo=bar`, stays part of the free text, whose
+ * words can each match a different field: `wireless AUD-002`.
  * Values with spaces can be quoted: `city="San Francisco"`. Quoting the whole term,
  * `"city=san"`, searches for that literal text instead of filtering.
  *
@@ -24,6 +25,8 @@ import java.time.ZoneId
 data class AdminSearchQuery(
     val filters: List<Filter>,
     val text: String,
+    // The free text's words, each matched on its own; a quoted phrase is one word
+    val words: List<String> = listOfNotNull(text.ifBlank { null }),
 ) {
     data class Filter(
         val field: String,
@@ -222,7 +225,8 @@ data class AdminSearchQuery(
                     false
                 }
             // Quotes left in the text only marked literal terms, so drop them before matching
-            return AdminSearchQuery(filters, text.joinToString(" ").replace("\"", "").trim())
+            val words = text.map { it.replace("\"", "") }.filter { it.isNotBlank() }
+            return AdminSearchQuery(filters, text.joinToString(" ").replace("\"", "").trim(), words)
         }
     }
 }

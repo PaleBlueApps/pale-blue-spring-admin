@@ -584,14 +584,18 @@ class AdminCrudService(
             conditions += if (negate) "($column is null or not ($condition))" else condition
         }
 
-        if (group.text.isNotBlank()) {
-            val param = "${prefix}q"
+        // Every word must be in some field, not all in the same one; a number also finds that id
+        group.words.forEachIndexed { w, word ->
+            val param = "${prefix}q$w"
+            val id = runCatching { convertId(word, desc.idType) }.getOrNull()?.takeIf { it is Number }
             val orParts =
                 rootSearchableFields(desc).map { "lower(x.$it) like :$param $LIKE_ESCAPE" } +
                     assoc.predicates.map { "lower(${it.alias}.${it.field}) like :$param $LIKE_ESCAPE" }
+            if (orParts.isNotEmpty()) params[param] = "%" + likeEscape(word.lowercase()) + "%"
+            if (id != null) params["${param}id"] = id
+            val parts = orParts + listOfNotNull(id?.let { "x.${desc.idAttribute} = :${param}id" })
             // Nothing searchable means free text can't match
-            conditions += if (orParts.isEmpty()) "1 = 0" else "(" + orParts.joinToString(" or ") + ")"
-            if (orParts.isNotEmpty()) params[param] = "%" + likeEscape(group.text.lowercase()) + "%"
+            conditions += if (parts.isEmpty()) "1 = 0" else "(" + parts.joinToString(" or ") + ")"
         }
         return conditions
     }

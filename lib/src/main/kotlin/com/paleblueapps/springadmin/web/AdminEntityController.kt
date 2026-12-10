@@ -908,19 +908,20 @@ class AdminEntityController(
                         else -> matchesFilter(value, filter)
                     }
             }
-        val qlc = group.text.lowercase()
         val idText = crud.getId(elem)?.toString()?.lowercase()
+        // Like the database search: each word in some column, or a number that is the id
         val textMatch =
-            qlc.isEmpty() ||
-                idText?.contains(qlc) == true ||
-                attributeTitles.any { an ->
-                    // Text columns, plus linked records by the label their column shows
-                    when (val value = readAttributeValue(elem, an, desc)) {
-                        is String -> value
-                        null -> null
-                        else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
-                    }?.lowercase()?.contains(qlc) == true
-                }
+            group.words.map { it.lowercase() }.all { qlc ->
+                idText == qlc ||
+                    attributeTitles.any { an ->
+                        // Text columns, plus linked records by the label their column shows
+                        when (val value = readAttributeValue(elem, an, desc)) {
+                            is String -> value
+                            null -> null
+                            else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
+                        }?.lowercase()?.contains(qlc) == true
+                    }
+            }
         return filtersMatch && textMatch
     }
 

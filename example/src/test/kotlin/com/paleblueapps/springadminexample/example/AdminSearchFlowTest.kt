@@ -210,6 +210,20 @@ class AdminSearchFlowTest(
     }
 
     @Test
+    fun `each free text word can match a different field`() {
+        // "wireless" is in the name, AUD-002 is the sku
+        assertEquals(listOf("2"), rowIds("/admin/product", "wireless AUD-002", "product"))
+        // A quoted phrase stays together
+        assertEquals(emptyList(), rowIds("/admin/product", "\"wireless AUD-002\"", "product"))
+    }
+
+    @Test
+    fun `a number in free text also finds that id`() {
+        assertTrue("7" in rowIds("/admin/product", "7", "product"))
+        assertEquals(listOf("7"), rowIds("/admin/product", "7 keyboard", "product"))
+    }
+
+    @Test
     fun `an operator a field can't use matches nothing`() {
         assertEquals(emptyList(), rowIds("/admin/address", "city>m", "address"))
         assertEquals(emptyList(), rowIds("/admin/order", "createdAt=soon", "order"))
