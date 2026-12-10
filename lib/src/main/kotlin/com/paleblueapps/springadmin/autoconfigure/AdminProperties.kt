@@ -35,7 +35,10 @@ data class AdminProperties(
         // Plain text, or encoded with its id prefix, e.g. {bcrypt}$2a$10$...
         val password: String? = null,
         val role: String = "ADMIN",
-    )
+    ) {
+        // Kept out of logs
+        override fun toString() = "Security(enabled=$enabled, username=$username, password=${password?.let { "******" }}, role=$role)"
+    }
 
     data class Pagination(
         val defaultSize: Int = 25,
