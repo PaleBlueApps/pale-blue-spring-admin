@@ -13,12 +13,29 @@ java {
     }
 }
 
+// Keep the library readable by apps on older Kotlin: a compiler reads metadata at most one version ahead
+kotlin {
+    compilerOptions {
+        languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2
+        apiVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2
+    }
+}
+
 springBoot {
     buildInfo()
 }
 
+// This is a library: build a normal jar instead of an executable Spring Boot jar, which needs a main class
+tasks.bootJar {
+    enabled = false
+}
+
+tasks.jar {
+    archiveClassifier = ""
+}
+
 dependencies {
-    implementation(libs.spring.boot.starter.web)
+    implementation(libs.spring.boot.starter.webmvc)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.kotlin.reflect)
     implementation(libs.spring.boot.starter.thymeleaf)
@@ -59,7 +76,7 @@ mavenPublishing {
     coordinates(
         groupId = "com.paleblueapps",
         artifactId = "springadmin",
-        version = "1.3.2",
+        version = "2.0.0",
     )
 
     pom {

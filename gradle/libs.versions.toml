@@ -1,13 +1,15 @@
 [versions]
-kotlin = "2.2.20"
-kotlinxCoroutines = "1.10.2"
-ktlint = "13.1.0"
-mavenPublish = "0.34.0"
-springBoot = "3.5.3"
+kotlin = "2.5.0"
+kotlinxCoroutines = "1.11.0"
+ktlint = "15.0.0"
+# The ktlint engine the plugin runs; its default lags behind new Kotlin releases
+ktlintEngine = "1.8.0"
+mavenPublish = "0.37.0"
+springBoot = "4.2.0"
 springDependencyManagement = "1.1.7"
 
 [libraries]
-jackson-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin" }
+jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5" }
@@ -17,7 +19,8 @@ spring-boot-configuration-processor = { module = "org.springframework.boot:sprin
 spring-boot-starter-data-jpa = { module = "org.springframework.boot:spring-boot-starter-data-jpa" }
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
 spring-boot-starter-thymeleaf = { module = "org.springframework.boot:spring-boot-starter-thymeleaf" }
-spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web" }
+spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
+spring-boot-starter-webmvc-test = { module = "org.springframework.boot:spring-boot-starter-webmvc-test" }
 
 [plugins]
 kotlinJvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

@@ -606,9 +606,13 @@ class AdminEntityController(
                 Float::class.java,
                 java.lang.Float::class.java,
                 -> "number"
+
                 LocalDate::class.java -> "date"
+
                 LocalDateTime::class.java, OffsetDateTime::class.java -> "datetime-local"
+
                 java.lang.Boolean::class.java, Boolean::class.java -> "checkbox"
+
                 else -> "text"
             }
         }
