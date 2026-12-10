@@ -177,6 +177,12 @@ class AdminSearchFlowTest(
     }
 
     @Test
+    fun `a link filter matches a name made of several fields`() {
+        // First and last name are separate columns; the label joins them
+        assertEquals(listOf("1", "2", "3"), rowIds("/admin/order", "customer=\"olivia bennett\"", "order"))
+    }
+
+    @Test
     fun `numbers compare`() {
         assertEquals(listOf("5", "29"), rowIds("/admin/product", "price>=1000", "product"))
         val underFortyFive = listOf(11, 17, 18, 28, 35, 37, 41, 44, 49, 50, 54, 55, 57, 58, 59, 60, 62, 68)

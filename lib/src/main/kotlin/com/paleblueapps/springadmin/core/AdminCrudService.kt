@@ -563,11 +563,17 @@ class AdminCrudService(
 
                 // A link given as text (product=noise) matches the label the list shows for it, like a text filter
                 value == null && isAssociation(attr) -> {
-                    val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, f)
-                    if (ranked.isEmpty()) {
+                    val target = registry.getByJavaType(attr.javaType)!!
+                    val column = "x.${attr.name}.${target.idAttribute}"
+                    val (where, whereParams) = labelPrefilter(target, f, "${param}l")
+                    val ranked = linkedIdsByLabel(target, f, where, whereParams)
+                    if (ranked == null) {
+                        // Too many to rank by label: the database's narrowing decides, unranked
+                        params.putAll(whereParams)
+                        matched += "$column in (select t.${target.idAttribute} from ${target.jpaName} t where $where)"
+                    } else if (ranked.isEmpty()) {
                         matched += "1 = 0"
                     } else {
-                        val column = "x.${attr.name}.${registry.getByJavaType(attr.javaType)!!.idAttribute}"
                         params[param] = ranked.keys.toList()
                         matched += "$column in :$param"
                         // Only the better ranks need their ids bound; the worst is the else
@@ -771,19 +777,55 @@ class AdminCrudService(
         return if (id != null) getId(linked) == id else AdminSearchQuery.textRank(linked.toString(), filter) != null
     }
 
-    // Labels come from toString(), which the database can't evaluate, so rank the linked rows here.
-    // ponytail: reads every row of the linked table; fine for admin-sized lookups, a label column if one gets big
+    // Labels come from toString(), which the database can't evaluate: it narrows the linked rows down
+    // (see labelPrefilter), and those are ranked by label here. Null when there are too many to rank.
     private fun linkedIdsByLabel(
         target: AdminEntityDescriptor,
         filter: AdminSearchQuery.Filter,
-    ): Map<Any, Int> =
-        entityManager
-            .createQuery("select t from ${target.jpaName} t", target.javaType)
-            .resultList
+        where: String,
+        whereParams: Map<String, Any>,
+    ): Map<Any, Int>? {
+        val query =
+            entityManager
+                .createQuery("select t from ${target.jpaName} t where $where", target.javaType)
+                .withLinkedRecords(target)
+        whereParams.forEach { (name, value) -> query.setParameter(name, value) }
+        val candidates = query.setMaxResults(MAX_LABEL_CANDIDATES + 1).resultList
+        if (candidates.size > MAX_LABEL_CANDIDATES) return null
+        return candidates
             .mapNotNull { row ->
                 val rank = AdminSearchQuery.textRank(row.toString(), filter) ?: return@mapNotNull null
                 getId(row)?.let { it to rank }
             }.toMap()
+    }
+
+    // A label is usually made of the record's text fields and id, so every word searched for (or, for ~,
+    // every letter) must be in one of them. Looser than the label match, never stricter, for labels built that way.
+    private fun labelPrefilter(
+        target: AdminEntityDescriptor,
+        filter: AdminSearchQuery.Filter,
+        param: String,
+    ): Pair<String, Map<String, Any>> {
+        val columns =
+            target.attributes.filter { it.javaType == String::class.java }.map { "lower(t.${it.name})" } +
+                "lower(cast(t.${target.idAttribute} as String))"
+        val text = filter.value.lowercase()
+        val parts =
+            if (filter.fuzzy) {
+                text.filter(Char::isLetterOrDigit).toSet().map(Char::toString)
+            } else {
+                text.split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotEmpty).distinct()
+            }
+        val params = mutableMapOf<String, Any>()
+        val where =
+            parts
+                .mapIndexed { i, part ->
+                    params["$param$i"] = "%${likeEscape(part)}%"
+                    columns.joinToString(" or ", "(", ")") { "$it like :$param$i $LIKE_ESCAPE" }
+                }.joinToString(" and ")
+                .ifEmpty { "1 = 1" }
+        return where to params
+    }
 
     private fun filterValue(
         attr: Attribute<*, *>,
@@ -993,6 +1035,9 @@ class AdminCrudService(
 
 // LIKE treats % and _ as wildcards; escape them so city=% looks for a literal %
 private const val LIKE_ESCAPE = "escape '\\'"
+
+// Linked rows matched by label are ranked in memory, so only this many; more and the database decides
+private const val MAX_LABEL_CANDIDATES = 500
 
 private fun likeEscape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
