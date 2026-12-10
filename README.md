@@ -12,6 +12,7 @@ A lightweight Spring Boot admin UI that auto-discovers your JPA entities and pro
 - Thymeleaf-based UI for list and detail views
 - Configurable base path, title, and pagination
 - Optional index-page fragment slots for custom dashboard panels
+- Secured by default with its own login page (Spring Security), or plug in your own security
 
 ## Screenshots
 
@@ -25,6 +26,7 @@ A lightweight Spring Boot admin UI that auto-discovers your JPA entities and pro
 - Kotlin 2.2+, if your app is written in Kotlin
 - Spring Web
 - Spring Data JPA (and a working JPA provider + datasource)
+- Spring Security (`spring-boot-starter-security`), unless you turn the admin's security off (see [6](#6-securing-the-admin-ui))
 
 ### 1) Add the dependency
 
@@ -58,6 +60,8 @@ spring.data.admin.ui.logo-url=/my-logo.svg
 spring.data.admin.ui.index-fragments.before-entities[0]=admin/my-panel :: content
 spring.data.admin.pagination.default-size=25
 spring.data.admin.pagination.max-size=200
+spring.data.admin.security.username=${ADMIN_USERNAME}
+spring.data.admin.security.password=${ADMIN_PASSWORD}
 ```
 
 #### application.yml example:
@@ -76,6 +80,9 @@ spring:
       pagination:
         default-size: 25
         max-size: 200
+      security:
+        username: ${ADMIN_USERNAME}
+        password: ${ADMIN_PASSWORD}
 ```
 
 ### 3) Ensure JPA is set up
@@ -85,7 +92,7 @@ spring:
 
 ### 4) Run and access the UI
 - Start your Spring Boot app
-- Navigate to http://localhost:8080/admin (or whatever `spring.data.admin.base-path` you configured)
+- Navigate to http://localhost:8080/admin (or whatever `spring.data.admin.base-path` you configured) and log in
 
 ### 5) Customizing the Admin UI
 
@@ -186,23 +193,40 @@ class AdminIndexAdvice {
 ```
 
 ### 6) Securing the admin UI
-By default, the endpoints are standard MVC controllers mounted under spring.data.admin.base-path (default /admin). With Spring Security, you can restrict access, e.g.:
+The admin is secured by default. With Spring Security on the classpath it gets its own login page at `{base-path}/login`, and only the user you configure can sign in:
 
-Kotlin DSL example (Spring Security 6):
+```yaml
+spring:
+  data:
+    admin:
+      security:
+        username: ${ADMIN_USERNAME}
+        password: ${ADMIN_PASSWORD} # plain text, or encoded with its prefix, e.g. {bcrypt}$2a$10$...
+        role: ADMIN # optional, the default
+```
+
+- Only the admin's pages are covered. The rest of your app keeps its own security, including Spring Boot's default if you rely on it.
+- The admin's forms are protected against cross-site requests (CSRF). Keep CSRF on if you secure the admin yourself: the admin's forms already send the token.
+- Without Spring Security, the app won't start unless you set `spring.data.admin.security.enabled=false`. Only do that if something else protects the admin's pages.
+
+#### Use your own security instead
+To sign in with your app's users or SSO, define a `SecurityFilterChain` bean named `adminSecurityFilterChain`. The admin then uses yours and doesn't need a username or password. You can still use the admin's login page:
+
 ```kotlin
 @Bean
-fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
+@Order(1)
+fun adminSecurityFilterChain(http: HttpSecurity): SecurityFilterChain {
     http
-        .authorizeHttpRequests { auth ->
-            auth
-                .requestMatchers("/admin/**").hasRole("ADMIN") // match your configured base path
-                .anyRequest().permitAll() // To allow without authentication NOTE: use your preferred authentication mechanism here
+        .securityMatcher("/admin", "/admin/**") // your base path
+        .authorizeHttpRequests {
+            it.requestMatchers("/admin/login").permitAll()
+            it.anyRequest().hasRole("ADMIN")
         }
+        .formLogin { it.loginPage("/admin/login").defaultSuccessUrl("/admin", false).failureUrl("/admin/login?error") }
+        .logout { it.logoutUrl("/admin/logout").logoutSuccessUrl("/admin/login?logout") }
     return http.build()
 }
 ```
-
-If you change the base path, update the matcher accordingly.
 
 ## Run the example project
 The repository includes an `example` module that serves as a demo Spring Boot application.
@@ -221,4 +245,4 @@ It showcases how Spring Admin can represent complex database relationships in a 
 - Run the `ExampleApplication` class from the IDE
 
 ### Accessing the Admin UI
-- Once the application is running, navigate to `http:localhost:8080/admin` on your web browser.
+- Once the application is running, navigate to `http://localhost:8080/admin` on your web browser and log in as `admin` / `admin`.
