@@ -63,6 +63,25 @@ class AdminEntityRegistry(
         }
     }
 
+    /** [target]'s own `@OneToMany(mappedBy)` collection [name], as the rows pointing back at it, so it can be queried in pages. */
+    fun mappedCollection(
+        target: AdminEntityDescriptor,
+        name: String,
+    ): AdminInverseRelation? {
+        val plural =
+            entityManager.metamodel
+                .entity(target.javaType)
+                .pluralAttributes
+                .find { it.name == name } ?: return null
+        val mappedBy =
+            (plural.javaMember as? AnnotatedElement)
+                ?.getAnnotation(OneToMany::class.java)
+                ?.mappedBy
+                ?.takeIf { it.isNotBlank() } ?: return null
+        val source = getByJavaType(plural.elementType.javaType) ?: return null
+        return AdminInverseRelation(source, mappedBy)
+    }
+
     /** [target]'s collections marked @AdminInline, edited inside its form. */
     fun inlines(target: AdminEntityDescriptor): List<AdminInlineRelation> =
         entityManager.metamodel

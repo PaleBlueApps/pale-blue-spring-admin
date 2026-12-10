@@ -218,10 +218,24 @@ class AdminEntityController(
         @RequestParam(required = false) sort: String?,
         @RequestParam(required = false) dir: String?,
         @RequestParam(required = false) q: String?,
+        @RequestParam(required = false) parentEntity: String?,
+        @RequestParam(required = false) parentId: String?,
+        @RequestParam(required = false) rel: String?,
         redirectAttributes: RedirectAttributes,
     ): String {
         val desc = getDescriptorOr404(entity)
-        val ids = resolveSelectedIds(entity, selectedIds, selectAllMatching, sort, dir, q)
+        // "Select all" on a linked records list: only the rows pointing at that parent
+        val scope =
+            if (selectAllMatching && parentEntity != null) {
+                val parentDesc = getDescriptorOr404(parentEntity)
+                val relation = rel?.let { relationOf(parentDesc, it) }?.takeIf { it.source == desc }
+                val parent = parentId?.let { crud.findById(parentEntity, it) }
+                if (relation == null || parent == null) throw ResponseStatusException(HttpStatus.NOT_FOUND)
+                AdminListScope(relation.attribute, parent)
+            } else {
+                null
+            }
+        val ids = resolveSelectedIds(entity, selectedIds, selectAllMatching, sort, dir, q, scope)
 
         if (action.isNullOrBlank()) {
             redirectAttributes.addFlashAttribute("error", "Please choose an action.")
@@ -535,18 +549,28 @@ class AdminEntityController(
                         !field.isAnnotationPresent(AdminInline::class.java)
                 }.mapNotNull { field ->
                     try {
-                        field.isAccessible = true
-                        val raw = field.get(found)
-                        val items = (raw as? Iterable<*>)?.filterNotNull().orEmpty()
-                        val targetDesc = items.firstOrNull()?.let { registry.getByJavaType(it.javaClass) }
+                        // A mappedBy collection is counted and previewed in the database, not loaded whole
+                        val mapped = registry.mappedCollection(desc, field.name)
+                        val items: List<Any>
+                        val total: Long
+                        if (mapped != null) {
+                            items = crud.listReferencing(mapped, found, maxRows)
+                            total = crud.countReferencing(mapped, found)
+                        } else {
+                            field.isAccessible = true
+                            val all = (field.get(found) as? Iterable<*>)?.filterNotNull().orEmpty()
+                            items = all.take(maxRows)
+                            total = all.size.toLong()
+                        }
+                        val targetDesc = mapped?.source ?: items.firstOrNull()?.let { registry.getByJavaType(it.javaClass) }
                         collectionPreview(
                             name = field.name,
                             title = field.name,
                             subtitle = "/ " + (targetDesc?.displayName ?: field.name),
                             targetDesc = targetDesc,
                             backReference = mappedByOf(field),
-                            items = items.take(maxRows),
-                            totalCount = items.size.toLong(),
+                            items = items,
+                            totalCount = total,
                             maxRows = maxRows,
                         )
                     } catch (_: Exception) {
@@ -867,9 +891,10 @@ class AdminEntityController(
         sort: String?,
         dir: String?,
         q: String?,
+        scope: AdminListScope? = null,
     ): List<String> =
         if (selectAllMatching) {
-            crud.listIds(entity, sort, dir, q).distinct()
+            crud.listIds(entity, sort, dir, q, scope).distinct()
         } else {
             selectedIds
                 ?.map(String::trim)
@@ -895,7 +920,7 @@ class AdminEntityController(
         val parent = crud.findById(entity, id) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
         val pageSize = computePageSize(size)
 
-        val inverse = registry.inverseRelations(parentDesc).find { it.key == rel }
+        val inverse = relationOf(parentDesc, rel)
         // Rows pointing at the parent can be many, so page them in the database when the sort allows it.
         // ponytail: sorting by a linked or computed column still loads every row; move it into the query if that gets slow
         val pageInDb = inverse != null && (sort.isNullOrBlank() || inverse.source.attributes.any { it.name == sort })
@@ -915,13 +940,14 @@ class AdminEntityController(
             targetDesc.attributes.map { it.name } + associationColumns(targetDesc, backReference) + targetDesc.computedFields.keys
 
         val dataPage: DataPage<Any>
-        val allRowIds: List<Any?>
+        // Paged in the database: "select all" sends the parent instead of every id, which can be many
+        val allRowIds: List<Any?>?
         if (pageInDb) {
             val scope = AdminListScope(inverse!!.attribute, parent)
             // No sort: the search ranks best matches first, else id order keeps pages stable
             val dbSort = sort?.takeIf { it.isNotBlank() }
             dataPage = crud.list(targetDesc.entityName, page, pageSize, dbSort, dir, q, scope)
-            allRowIds = crud.listIds(targetDesc.entityName, dbSort, dir, q, scope)
+            allRowIds = null
         } else {
             val filtered = filterItems(items, attributeTitles, q, targetDesc)
             val sorted = sortItems(filtered, sort, dir, attributeTitles, targetDesc)
@@ -941,6 +967,7 @@ class AdminEntityController(
         model.addAttribute("parentLabel", parent.toString())
         model.addAttribute("descriptor", targetDesc)
         model.addAttribute("relName", inverse?.attribute ?: rel)
+        model.addAttribute("relKey", rel)
         model.addAttribute("cellLinks", cellLinks)
         model.addAttribute("attributeTitles", attributeTitles)
         model.addAttribute("rows", rows)
@@ -974,6 +1001,12 @@ class AdminEntityController(
             else -> emptyList()
         }
     }
+
+    // A linked records list: other entities' links to [parentDesc], or its own mappedBy collection
+    private fun relationOf(
+        parentDesc: AdminEntityDescriptor,
+        rel: String,
+    ) = registry.inverseRelations(parentDesc).find { it.key == rel } ?: registry.mappedCollection(parentDesc, rel)
 
     private fun determineTargetDescriptor(items: List<Any>) =
         items.firstOrNull()?.let { registry.getByJavaType(it.javaClass) }

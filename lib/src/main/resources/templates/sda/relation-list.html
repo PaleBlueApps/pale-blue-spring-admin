@@ -54,7 +54,13 @@
           <input type="hidden" name="sort" th:value="${sort}" />
           <input type="hidden" name="dir" th:value="${dir}" />
           <input type="hidden" name="q" th:value="${q}" />
-          <input id="select-all-matching" type="hidden" value="false" />
+          <!-- Paged in the database (no allRowIds): "select all" sends this list's parent, and the server finds the rows -->
+          <input id="select-all-matching" type="hidden" value="false" th:name="${allRowIds == null} ? 'selectAllMatching' : null" />
+          <th:block th:if="${allRowIds == null}">
+            <input type="hidden" name="parentEntity" th:value="${parentDescriptor.entityName}" />
+            <input type="hidden" name="parentId" th:value="${parentId}" />
+            <input type="hidden" name="rel" th:value="${relKey}" />
+          </th:block>
           <input
             th:each="selectedId : ${allRowIds}"
             type="hidden"
