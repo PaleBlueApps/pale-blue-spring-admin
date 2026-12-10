@@ -220,7 +220,17 @@
         const placeList = () => {
           if (!ac.input) return;
           const r = ac.input.getBoundingClientRect();
-          Object.assign(acParts(ac.input).list.style, { left: r.left + "px", top: r.bottom + 4 + "px", width: r.width + "px" });
+          // Open downwards unless there's more room above; never past the window's edge
+          const below = window.innerHeight - r.bottom - 12;
+          const above = r.top - 12;
+          const up = below < 256 && above > below;
+          Object.assign(acParts(ac.input).list.style, {
+            left: r.left + "px",
+            width: r.width + "px",
+            top: up ? "" : r.bottom + 4 + "px",
+            bottom: up ? window.innerHeight - r.top + 4 + "px" : "",
+            maxHeight: Math.min(256, up ? above : below) + "px",
+          });
         };
         const renderList = () => {
           const input = ac.input;
