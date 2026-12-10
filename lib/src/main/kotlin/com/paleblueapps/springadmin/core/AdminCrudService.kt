@@ -128,7 +128,8 @@ class AdminCrudService(
         val orderClause = buildOrderClause(safeSort, dir)
         val queryString =
             buildString {
-                append("select distinct x.")
+                // No distinct: the search only joins to-one links, and Postgres refuses distinct with an order by another column
+                append("select x.")
                 append(desc.idAttribute)
                 append(" from ")
                 append(desc.jpaName)
