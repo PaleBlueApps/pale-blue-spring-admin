@@ -827,7 +827,8 @@ class AdminEntityController(
         model.addAttribute("sort", sort)
         model.addAttribute("dir", dir)
         model.addAttribute("q", q)
-        val searchFields = searchableColumns(attributeTitles, targetDesc)
+        // The same fields the database search uses, so both paths and the messages agree
+        val searchFields = crud.filterableFields(targetDesc)
         model.addAttribute("searchFields", searchFields)
         model.addAttribute("searchValues", crud.searchValues(targetDesc, searchFields))
         model.addAttribute("searchProblems", crud.searchProblems(targetDesc, q, searchFields))
@@ -854,19 +855,13 @@ class AdminEntityController(
         items.firstOrNull()?.let { registry.getByJavaType(it.javaClass) }
             ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Empty or unknown relation type")
 
-    // Computed fields aren't stored, so they can't be `field=value` filters
-    private fun searchableColumns(
-        attributeTitles: List<String>,
-        desc: AdminEntityDescriptor,
-    ): List<String> = attributeTitles.filterNot { it in desc.computedFields }
-
     private fun filterItems(
         items: List<Any>,
         attributeTitles: List<String>,
         q: String?,
         desc: AdminEntityDescriptor,
     ): List<Any> {
-        val groups = AdminSearchQuery.parseGroups(q, searchableColumns(attributeTitles, desc))
+        val groups = AdminSearchQuery.parseGroups(q, crud.filterableFields(desc))
         if (groups.isEmpty()) return items
         // Same as the database search: all terms of any one OR group must match, best matches first
         return items

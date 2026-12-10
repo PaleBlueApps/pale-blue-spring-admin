@@ -270,6 +270,19 @@ class AdminSearchFlowTest(
     }
 
     @Test
+    fun `a relation list searched in the database or in memory takes the same fields`() {
+        // Unsorted, reviews of product 1 are paged in the database; sorted by a linked column, in memory
+        val url = "/admin/product/1/rel/review.product"
+        for (q in listOf("product=1", "customer=1", "rating>=4", "title~at")) {
+            assertEquals(rowIds(url, q, "review").toSet(), rowIds("$url?sort=customer", q, "review").toSet(), q)
+        }
+        assertEquals(setOf("1", "2"), rowIds("$url?sort=customer", "product=1", "review").toSet())
+        mockMvc.get(url) { param("q", "product=1") }.andExpect {
+            content { string(not(containsString("id=\"search-problems\""))) }
+        }
+    }
+
+    @Test
     fun `a very long query searches its first terms instead of failing`() {
         mockMvc.get("/admin/product") { param("q", List(1050) { "x" }.joinToString(" ")) }.andExpect {
             status { isOk() }
