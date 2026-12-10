@@ -113,6 +113,7 @@ class AdminSecurityTest(
         mockMvc.get("/admin") { with(user("admin").roles("ADMIN")) }.andExpect {
             status { isOk() }
             content { string(containsString("action=\"/admin/logout\"")) }
+            content { string(containsString(">Log out</button>")) }
         }
         mockMvc
             .post("/admin/logout") {

@@ -14,6 +14,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.core.userdetails.User
 import org.springframework.security.provisioning.InMemoryUserDetailsManager
 import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.authentication.logout.LogoutFilter
 import org.springframework.security.web.context.DelegatingSecurityContextRepository
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository
@@ -81,6 +82,11 @@ class AdminSecurityAutoConfiguration {
                     // The session may hold the app's own login too
                     .invalidateHttpSession(false)
             }
+            // Tells the pages this login is in use, so they offer its log out
+            .addFilterBefore({ request, response, chain ->
+                request.setAttribute(BUILT_IN_LOGIN, true)
+                chain.doFilter(request, response)
+            }, LogoutFilter::class.java)
             // Only the admin user: no falling through to the app's own users. CSRF stays on (the forms send the token).
             .authenticationManager(ProviderManager(DaoAuthenticationProvider(InMemoryUserDetailsManager(user))))
         return http.build()
@@ -97,3 +103,5 @@ class AdminSecurityAutoConfiguration {
 private val encodedPassword = Regex("""^\{(bcrypt|ldap|MD4|MD5|noop|pbkdf2|scrypt|SHA-1|SHA-256|sha256|argon2)(@SpringSecurity_v5_8)?}""")
 
 private const val ADMIN_CONTEXT_KEY = "SPRING_ADMIN_SECURITY_CONTEXT"
+
+internal const val BUILT_IN_LOGIN = "com.paleblueapps.springadmin.builtInLogin"

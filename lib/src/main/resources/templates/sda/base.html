@@ -202,7 +202,7 @@
           <form th:if="${adminUser != null}" th:action="@{${basePath + '/logout'}}" method="post" class="flex items-center gap-2 pr-1">
             <input th:if="${_csrf != null}" type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
             <span class="hidden max-w-40 truncate text-dj-quiet sm:inline" th:text="${adminUser}">admin</span>
-            <button type="submit" class="rounded-[7px] px-2.5 py-1.5 font-medium text-dj-link hover:bg-dj-tint hover:text-dj-link-hover">Log out</button>
+            <button th:if="${adminLogout}" type="submit" class="rounded-[7px] px-2.5 py-1.5 font-medium text-dj-link hover:bg-dj-tint hover:text-dj-link-hover">Log out</button>
           </form>
           <button
             id="theme-toggle"
