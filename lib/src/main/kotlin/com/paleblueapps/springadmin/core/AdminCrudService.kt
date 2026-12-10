@@ -47,7 +47,8 @@ class AdminCrudService(
             if (byRank) {
                 " order by ${search.rank}, x.${desc.idAttribute}"
             } else {
-                buildOrderClause(safeSort, dir)
+                // No sort and nothing to rank by: id order keeps pages stable
+                buildOrderClause(safeSort, dir).ifEmpty { " order by x.${desc.idAttribute}" }
             }
         val queryString =
             buildString {
@@ -436,20 +437,35 @@ class AdminCrudService(
                 "x.${it.attribute} = :scopeParent"
             }
         if (groups.isEmpty()) return SearchParts(whereClause = scopeCondition?.let { " where $it" } ?: "", params = params)
-        val ranks = mutableListOf<String>()
         val rankParams = mutableMapOf<String, Any>()
         val assoc = buildAssocSearch(desc)
         // Each OR group's terms must all match: (a and b) or (c)
-        val matches =
-            groups
-                .mapIndexed { g, group ->
-                    "(" + groupConditions(desc, group, "g$g", assoc, params, ranks, rankParams).joinToString(" and ") + ")"
-                }.joinToString(" or ", prefix = "(", postfix = ")")
+        val conditionsAndRanks =
+            groups.mapIndexed { g, group ->
+                val ranks = mutableListOf<String>()
+                val conditions = groupConditions(desc, group, "g$g", assoc, params, ranks, rankParams)
+                "(" + conditions.joinToString(" and ") + ")" to ranks
+            }
+        val matches = conditionsAndRanks.joinToString(" or ", prefix = "(", postfix = ")") { it.first }
         val where = " where " + listOfNotNull(scopeCondition, matches).joinToString(" and ")
         val joinClause = if (groups.any { it.text.isNotBlank() }) assoc.joinClause else ""
-        // ponytail: ranks add up across OR groups instead of taking the best group's; fine for ordering a few terms
-        val rank = ranks.takeIf { it.isNotEmpty() }?.joinToString(" + ")
-        return SearchParts(joinClause, where, params, rank, rankParams)
+        return SearchParts(joinClause, where, params, bestGroupRank(conditionsAndRanks), rankParams)
+    }
+
+    // A row's rank is its best matching OR group's: city=li OR city=milan puts Milan (exact) first
+    private fun bestGroupRank(groups: List<Pair<String, List<String>>>): String? {
+        if (groups.all { it.second.isEmpty() }) return null
+        if (groups.size == 1) return groups[0].second.joinToString(" + ")
+        val ranks =
+            groups.map { (condition, ranks) ->
+                "(case when $condition then ${ranks.joinToString(" + ").ifEmpty { "0" }} else 99 end)"
+            }
+        // min() over the groups, as a case since JPQL has no least(): the first rank not above any later one
+        val cases =
+            ranks.dropLast(1).mapIndexed { i, r ->
+                "when " + ranks.drop(i + 1).joinToString(" and ") { "$r <= $it" } + " then $r"
+            }
+        return "case ${cases.joinToString(" ")} else ${ranks.last()} end"
     }
 
     private fun groupConditions(
@@ -481,12 +497,14 @@ class AdminCrudService(
                         val column = "x.${attr.name}.${registry.getByJavaType(attr.javaType)!!.idAttribute}"
                         params[param] = ranked.keys.toList()
                         conditions += "$column in :$param"
+                        // Only the better ranks need their ids bound; the worst is the else
+                        val byRank = ranked.entries.groupBy({ it.value }, { it.key }).toSortedMap()
                         val cases =
-                            ranked.entries.groupBy({ it.value }, { it.key }).toSortedMap().map { (rank, ids) ->
+                            byRank.entries.toList().dropLast(1).map { (rank, ids) ->
                                 rankParams["${param}r$rank"] = ids
                                 "when $column in :${param}r$rank then $rank"
                             }
-                        ranks += "case ${cases.joinToString(" ")} else 3 end"
+                        ranks += if (cases.isEmpty()) "0" else "case ${cases.joinToString(" ")} else ${byRank.lastKey()} end"
                     }
                 }
 
@@ -507,12 +525,13 @@ class AdminCrudService(
                     val column = "lower(x.${attr.name})"
                     conditions +=
                         text.toSet().mapIndexed { i, c ->
-                            params["${param}c$i"] = "%$c%"
-                            "$column like :${param}c$i"
+                            params["${param}c$i"] = "%${likeEscape(c.toString())}%"
+                            "$column like :${param}c$i $LIKE_ESCAPE"
                         }
-                    rankParams["${param}s"] = "%$text%"
-                    rankParams["${param}o"] = text.toList().joinToString("%", "%", "%")
-                    ranks += "case when $column like :${param}s then 0 when $column like :${param}o then 1 else 2 end"
+                    rankParams["${param}s"] = "%${likeEscape(text)}%"
+                    rankParams["${param}o"] = text.map { likeEscape(it.toString()) }.joinToString("%", "%", "%")
+                    ranks +=
+                        "case when $column like :${param}s $LIKE_ESCAPE then 0 when $column like :${param}o $LIKE_ESCAPE then 1 else 2 end"
                 }
 
                 else -> {
@@ -525,13 +544,23 @@ class AdminCrudService(
         if (group.text.isNotBlank()) {
             val param = "${prefix}q"
             val orParts =
-                rootSearchableFields(desc).map { "lower(x.$it) like :$param" } +
-                    assoc.predicates.map { "lower(${it.alias}.${it.field}) like :$param" }
+                rootSearchableFields(desc).map { "lower(x.$it) like :$param $LIKE_ESCAPE" } +
+                    assoc.predicates.map { "lower(${it.alias}.${it.field}) like :$param $LIKE_ESCAPE" }
             // Nothing searchable means free text can't match
             conditions += if (orParts.isEmpty()) "1 = 0" else "(" + orParts.joinToString(" or ") + ")"
-            if (orParts.isNotEmpty()) params[param] = "%" + group.text.lowercase() + "%"
+            if (orParts.isNotEmpty()) params[param] = "%" + likeEscape(group.text.lowercase()) + "%"
         }
         return conditions
+    }
+
+    /** Whether [linked] matches a `field=raw` link filter: by id when [raw] reads as one, else by its label. */
+    fun linkMatches(
+        linked: Any,
+        raw: String,
+    ): Boolean {
+        val target = registry.getByJavaType(linked.javaClass) ?: return false
+        val id = runCatching { convertId(raw, target.idType) }.getOrNull()
+        return if (id != null) getId(linked) == id else AdminSearchQuery.textMatchRank(linked.toString(), raw) != null
     }
 
     // Labels come from toString(), which the database can't evaluate, so rank the linked rows here.
@@ -575,8 +604,9 @@ class AdminCrudService(
                 }
             }
 
+            // A type the search can't read (e.g. an Instant) comes back as the raw text, which can't match it
             else -> {
-                convertSimpleValue(attr, raw, isNullable = true)
+                convertSimpleValue(attr, raw, isNullable = true)?.takeIf { type.kotlin.javaObjectType.isInstance(it) }
             }
         }
     }
@@ -742,6 +772,11 @@ class AdminCrudService(
             else -> throw UnsupportedOperationException("Unsupported ID type: ${idType.name}")
         }
 }
+
+// LIKE treats % and _ as wildcards; escape them so city=% looks for a literal %
+private const val LIKE_ESCAPE = "escape '\\'"
+
+private fun likeEscape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 private val temporalSortTypes: Set<Class<*>> =
     setOf(

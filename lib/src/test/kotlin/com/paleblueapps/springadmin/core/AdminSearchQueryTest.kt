@@ -58,4 +58,18 @@ class AdminSearchQueryTest {
         assertEquals(2, AdminSearchQuery.textMatchRank("Milan", "li"))
         assertEquals(null, AdminSearchQuery.textMatchRank("Paris", "li"))
     }
+
+    @Test
+    fun `a filter inside a quoted phrase stays text, with its spacing`() {
+        val parsed = AdminSearchQuery.parse("\"deliver to city=Berlin  today\"", fields)
+        assertEquals(emptyList(), parsed.filters)
+        assertEquals("deliver to city=Berlin  today", parsed.text)
+    }
+
+    @Test
+    fun `a very long term does not overflow the stack`() {
+        val groups = AdminSearchQuery.parseGroups("a".repeat(100_000) + " city=" + "b".repeat(100_000), fields)
+        assertEquals(1, groups.size)
+        assertEquals(100_000, groups[0].text.length)
+    }
 }

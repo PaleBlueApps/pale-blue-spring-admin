@@ -20,10 +20,12 @@ data class AdminSearchQuery(
     )
 
     companion object {
-        private val filterToken = Regex("""(?<!\S)(\w+)=("[^"]*"|\S*)""")
+        // A whole term that is a filter: field=value or field="value with spaces"
+        private val filterToken = Regex("""(\w+)=("[^"]*"|[^\s"]*)""")
 
-        // A word, keeping quoted parts together: city="San Francisco" is one term
-        private val term = Regex("""(?:[^\s"]|"[^"]*")+""")
+        // A word, keeping quoted parts together: city="San Francisco" is one term.
+        // Possessive runs keep long terms from recursing once per character (StackOverflowError).
+        private val term = Regex("""(?:[^\s"]++|"[^"]*+"?)++""")
 
         /**
          * `a b OR c` → [a b], [c]: a record matches if every term of any group matches.
@@ -44,7 +46,7 @@ data class AdminSearchQuery(
                 }
             }
             return groups
-                .map { parse(it.joinToString(" "), fields) }
+                .map { parseTerms(it, fields) }
                 .filter { it.filters.isNotEmpty() || it.text.isNotBlank() }
         }
 
@@ -71,21 +73,37 @@ data class AdminSearchQuery(
         fun parse(
             q: String?,
             fields: Collection<String>,
+        ): AdminSearchQuery =
+            if (q.isNullOrBlank()) {
+                AdminSearchQuery(emptyList(), "")
+            } else {
+                parseTerms(
+                    term
+                        .findAll(q)
+                        .map {
+                            it.value
+                        }.toList(),
+                    fields,
+                )
+            }
+
+        // Only a whole term can be a filter, so "deliver to city=Berlin" stays literal text
+        private fun parseTerms(
+            terms: List<String>,
+            fields: Collection<String>,
         ): AdminSearchQuery {
-            if (q.isNullOrBlank()) return AdminSearchQuery(emptyList(), "")
             val filters = mutableListOf<Filter>()
             val text =
-                filterToken.replace(q) { match ->
-                    val field =
-                        fields.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) }
-                            ?: return@replace match.value
+                terms.filter { t ->
+                    val match = filterToken.matchEntire(t) ?: return@filter true
+                    val field = fields.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) } ?: return@filter true
                     val value = match.groupValues[2].removeSurrounding("\"")
                     // A bare "id=" (just picked from the suggestions) filters nothing yet
                     if (value.isNotBlank()) filters += Filter(field, value)
-                    ""
+                    false
                 }
             // Quotes left in the text only marked literal terms, so drop them before matching
-            return AdminSearchQuery(filters, text.replace("\"", "").trim().replace(Regex("""\s+"""), " "))
+            return AdminSearchQuery(filters, text.joinToString(" ").replace("\"", "").trim())
         }
     }
 }

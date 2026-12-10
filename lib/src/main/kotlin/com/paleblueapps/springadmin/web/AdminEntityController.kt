@@ -787,8 +787,8 @@ class AdminEntityController(
         val allRowIds: List<Any?>
         if (pageInDb) {
             val scope = AdminListScope(inverse!!.attribute, parent)
-            // Default to id order so pages stay stable, as the unpaged query did
-            val dbSort = sort?.takeIf { it.isNotBlank() } ?: targetDesc.idAttribute
+            // No sort: the search ranks best matches first, else id order keeps pages stable
+            val dbSort = sort?.takeIf { it.isNotBlank() }
             dataPage = crud.list(targetDesc.entityName, page, pageSize, dbSort, dir, q, scope)
             allRowIds = crud.listIds(targetDesc.entityName, dbSort, dir, q, scope)
         } else {
@@ -940,9 +940,9 @@ class AdminEntityController(
             }
 
             else -> {
-                // A linked record matches by id or by its label; anything else (dates, UUIDs) by its text form
+                // A linked record matches like the database search does; anything else (dates, UUIDs) by its text form
                 if (registry.getByJavaType(value.javaClass) != null) {
-                    crud.getId(value)?.toString() == raw || AdminSearchQuery.textMatchRank(value.toString(), raw) != null
+                    crud.linkMatches(value, raw)
                 } else {
                     value.toString().equals(raw, ignoreCase = true)
                 }

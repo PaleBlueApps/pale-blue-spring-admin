@@ -142,6 +142,36 @@ class AdminSearchFlowTest(
         assertTrue(ids.size > 2)
     }
 
+    private fun rowIds(
+        url: String,
+        q: String,
+        entity: String,
+    ): List<String> {
+        val body =
+            mockMvc
+                .get(url) { param("q", q) }
+                .andExpect { status { isOk() } }
+                .andReturn()
+                .response.contentAsString
+        return Regex("href=\"/admin/$entity/(\\d+)\"")
+            .findAll(body)
+            .map { it.groupValues[1] }
+            .distinct()
+            .toList()
+    }
+
+    @Test
+    fun `percent and underscore are literal, not wildcards`() {
+        assertEquals(emptyList(), rowIds("/admin/address", "city=%", "address"))
+        assertEquals(emptyList(), rowIds("/admin/address", "city=_", "address"))
+    }
+
+    @Test
+    fun `relation lists rank best matches first`() {
+        // Product 1's reviews: "Great, but pricey" (2) contains "at"; "Best headphones…" (1) only has the letters
+        assertEquals(listOf("2", "1"), rowIds("/admin/product/1/rel/review.product", "title=at", "review"))
+    }
+
     companion object {
         private val tempDirectory = Files.createTempDirectory("spring-admin-search-tests")
         private val databaseFile = tempDirectory.resolve("app.sqlite3")

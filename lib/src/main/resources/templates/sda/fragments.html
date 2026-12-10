@@ -91,15 +91,19 @@
             return i === word.length ? 2 : -1;
           };
           const suggest = () => {
-            const [, before, word] = input.value.match(/^(.*?)(\w*)$/s);
-            // No suggestions while typing a value ("id=2") or after a quote
-            options = /[=\"]\S*$/.test(input.value)
+            // Complete the word at the caret, keeping whatever follows it
+            const head = input.value.slice(0, input.selectionStart ?? input.value.length);
+            const tail = input.value.slice(head.length);
+            const [, before, word] = head.match(/^(.*?)(\w*)$/s);
+            // No suggestions while typing a value ("id=2"), inside a quote (odd number of quotes so far) or mid-word
+            const inQuote = (head.match(/"/g) || []).length % 2 === 1;
+            options = inQuote || /[=\"]\S*$/.test(head) || /^\w/.test(tail)
               ? []
               : fields
                   .map((f) => ({ f, rank: rank(f.toLowerCase(), word.toLowerCase()) }))
                   .filter((m) => m.rank >= 0)
                   .sort((a, b) => a.rank - b.rank)
-                  .map(({ f }) => ({ label: f + "=", value: before + f + "=" }));
+                  .map(({ f }) => ({ label: f + "=", value: before + f + "=", tail }));
             active = -1;
             render();
           };
@@ -108,8 +112,9 @@
             render();
           };
           const pick = (i) => {
-            input.value = options[i].value;
-            input.setSelectionRange(input.value.length, input.value.length);
+            const { value, tail } = options[i];
+            input.value = value + tail;
+            input.setSelectionRange(value.length, value.length);
             close();
           };
           input.addEventListener("input", suggest);
