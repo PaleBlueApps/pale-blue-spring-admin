@@ -488,9 +488,9 @@ class AdminCrudService(
                     null
                 }
             when {
-                // A link given as text (product=noie) matches the label the list shows for it, like a text filter
+                // A link given as text (product=noise) matches the label the list shows for it, like a text filter
                 value == null && isAssociation(attr) -> {
-                    val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, filter.value)
+                    val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, filter)
                     if (ranked.isEmpty()) {
                         conditions += "1 = 0"
                     } else {
@@ -519,7 +519,18 @@ class AdminCrudService(
                     conditions += "x.${attr.name}.${target.idAttribute} = :$param"
                 }
 
-                // Text matches when the value has all its letters, in any order: city=li finds Berlin and Milan.
+                // city=li: contains "li", exact matches first, then ones starting with it
+                attr.javaType == String::class.java && !filter.fuzzy -> {
+                    val text = value as String
+                    val column = "lower(x.${attr.name})"
+                    params[param] = "%${likeEscape(text)}%"
+                    conditions += "$column like :$param $LIKE_ESCAPE"
+                    rankParams["${param}e"] = text
+                    rankParams["${param}p"] = "${likeEscape(text)}%"
+                    ranks += "case when $column = :${param}e then 0 when $column like :${param}p $LIKE_ESCAPE then 1 else 2 end"
+                }
+
+                // city~li: has all its letters, in any order, so Milan matches too.
                 // Closer matches rank first: contains "li", then l…i in order, then any order.
                 attr.javaType == String::class.java -> {
                     val text = value as String
@@ -554,27 +565,27 @@ class AdminCrudService(
         return conditions
     }
 
-    /** Whether [linked] matches a `field=raw` link filter: by id when [raw] reads as one, else by its label. */
+    /** Whether [linked] matches a link [filter]: by id when its value reads as one, else by its label. */
     fun linkMatches(
         linked: Any,
-        raw: String,
+        filter: AdminSearchQuery.Filter,
     ): Boolean {
         val target = registry.getByJavaType(linked.javaClass) ?: return false
-        val id = runCatching { convertId(raw, target.idType) }.getOrNull()
-        return if (id != null) getId(linked) == id else AdminSearchQuery.textMatchRank(linked.toString(), raw) != null
+        val id = runCatching { convertId(filter.value, target.idType) }.getOrNull()
+        return if (id != null) getId(linked) == id else AdminSearchQuery.textRank(linked.toString(), filter) != null
     }
 
     // Labels come from toString(), which the database can't evaluate, so rank the linked rows here.
     // ponytail: reads every row of the linked table; fine for admin-sized lookups, a label column if one gets big
     private fun linkedIdsByLabel(
         target: AdminEntityDescriptor,
-        text: String,
+        filter: AdminSearchQuery.Filter,
     ): Map<Any, Int> =
         entityManager
             .createQuery("select t from ${target.jpaName} t", target.javaType)
             .resultList
             .mapNotNull { row ->
-                val rank = AdminSearchQuery.textMatchRank(row.toString(), text) ?: return@mapNotNull null
+                val rank = AdminSearchQuery.textRank(row.toString(), filter) ?: return@mapNotNull null
                 getId(row)?.let { it to rank }
             }.toMap()
 

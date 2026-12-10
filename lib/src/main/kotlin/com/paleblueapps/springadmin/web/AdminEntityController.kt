@@ -888,7 +888,7 @@ class AdminEntityController(
                 is String -> value
                 null -> null
                 else -> value.takeIf { registry.getByJavaType(it.javaClass) != null }?.toString()
-            }?.let { AdminSearchQuery.textMatchRank(it, filter.value) } ?: 0
+            }?.let { AdminSearchQuery.textRank(it, filter) } ?: 0
         }
 
     private fun matchesGroup(
@@ -899,7 +899,7 @@ class AdminEntityController(
     ): Boolean {
         val filtersMatch =
             group.filters.all { filter ->
-                matchesFilter(readAttributeValue(elem, filter.field, desc), filter.value)
+                matchesFilter(readAttributeValue(elem, filter.field, desc), filter)
             }
         val qlc = group.text.lowercase()
         val idText = crud.getId(elem)?.toString()?.lowercase()
@@ -917,12 +917,13 @@ class AdminEntityController(
         return filtersMatch && textMatch
     }
 
-    // Same rules as the database search: text by its letters, numbers by value, links by id
+    // Same rules as the database search: text by contains (or its letters for ~), numbers by value, links by id
     private fun matchesFilter(
         value: Any?,
-        raw: String,
-    ): Boolean =
-        when (value) {
+        filter: AdminSearchQuery.Filter,
+    ): Boolean {
+        val raw = filter.value
+        return when (value) {
             null -> {
                 false
             }
@@ -936,7 +937,7 @@ class AdminEntityController(
             }
 
             is String -> {
-                AdminSearchQuery.textMatchRank(value, raw) != null
+                AdminSearchQuery.textRank(value, filter) != null
             }
 
             is Enum<*> -> {
@@ -946,12 +947,13 @@ class AdminEntityController(
             else -> {
                 // A linked record matches like the database search does; anything else (dates, UUIDs) by its text form
                 if (registry.getByJavaType(value.javaClass) != null) {
-                    crud.linkMatches(value, raw)
+                    crud.linkMatches(value, filter)
                 } else {
                     value.toString().equals(raw, ignoreCase = true)
                 }
             }
         }
+    }
 
     private fun sortItems(
         items: List<Any>,

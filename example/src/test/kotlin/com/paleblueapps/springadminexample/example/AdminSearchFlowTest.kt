@@ -23,27 +23,17 @@ class AdminSearchFlowTest(
     @param:Autowired private val mockMvc: MockMvc,
 ) {
     @Test
-    fun `filters by a text field, closest matches first`() {
-        val html =
-            mockMvc
-                .get("/admin/address") { param("q", "postalCode=94110") }
-                .andReturn()
-                .response.contentAsString
-        // 94110 contains the value; 94105 only has the same digits, so it comes after
-        assertTrue(html.indexOf("742 Valencia St") in 0 until html.indexOf("500 Howard St"))
-        assertFalse(html.contains("88 Bedford Ave"))
+    fun `a text filter matches values containing it, exact matches first`() {
+        // Berlin and Dublin contain "li"; Milan only has the letters
+        assertEquals(setOf("5", "16"), rowIds("/admin/address", "city=li", "address").toSet())
+        // An exact match ranks above one that only contains the value
+        assertEquals("16", rowIds("/admin/address", "city=dublin OR city=lin", "address").first())
     }
 
     @Test
-    fun `a text filter matches letters in any order, ranked last`() {
-        val html =
-            mockMvc
-                .get("/admin/address") { param("q", "city=li") }
-                .andReturn()
-                .response.contentAsString
-        val berlin = html.indexOf("Torstra")
-        val milan = html.indexOf("Via Tortona 27")
-        assertTrue(berlin >= 0 && milan > berlin, "Berlin (contains li) before Milan (l and i, any order)")
+    fun `a ~ filter matches letters in any order, ranked last`() {
+        val ids = rowIds("/admin/address", "city~li", "address")
+        assertTrue(ids.indexOf("5") in 0 until ids.indexOf("12"), "Berlin (contains li) before Milan (l and i, any order)")
     }
 
     @Test
@@ -72,8 +62,8 @@ class AdminSearchFlowTest(
     }
 
     @Test
-    fun `a text filter matches its letters in order`() {
-        for (q in listOf("city=san", "city=aF")) {
+    fun `a ~ filter matches its letters in order`() {
+        for (q in listOf("city~san", "city~aF")) {
             mockMvc.get("/admin/address") { param("q", q) }.andExpect {
                 content { string(containsString("742 Valencia St")) }
                 content { string(not(containsString("88 Bedford Ave"))) }
@@ -123,19 +113,14 @@ class AdminSearchFlowTest(
     }
 
     @Test
-    fun `a link filter given as text matches by label, best matches first`() {
-        val body =
-            mockMvc
-                .get("/admin/orderItem") { param("q", "product=Noie") }
-                .andExpect { status { isOk() } }
-                .andReturn()
-                .response.contentAsString
-        val ids =
-            Regex("href=\"/admin/orderItem/(\\d+)\"")
-                .findAll(body)
-                .map { it.groupValues[1] }
-                .distinct()
-                .toList()
+    fun `a link filter given as text matches by label`() {
+        assertEquals(listOf("1", "40"), rowIds("/admin/orderItem", "product=noise", "orderItem"))
+        assertEquals(emptyList(), rowIds("/admin/orderItem", "product=Noie", "orderItem"))
+    }
+
+    @Test
+    fun `a ~ link filter matches by label letters, best matches first`() {
+        val ids = rowIds("/admin/orderItem", "product~Noie", "orderItem")
         // Noise-Cancelling Headphones has n…o…i…e in order, so its order items rank above
         // products that only have those letters somewhere
         assertEquals(listOf("1", "40"), ids.take(2))
@@ -169,7 +154,8 @@ class AdminSearchFlowTest(
     @Test
     fun `relation lists rank best matches first`() {
         // Product 1's reviews: "Great, but pricey" (2) contains "at"; "Best headphones…" (1) only has the letters
-        assertEquals(listOf("2", "1"), rowIds("/admin/product/1/rel/review.product", "title=at", "review"))
+        assertEquals(listOf("2", "1"), rowIds("/admin/product/1/rel/review.product", "title~at", "review"))
+        assertEquals(listOf("2"), rowIds("/admin/product/1/rel/review.product", "title=at", "review"))
     }
 
     @Test

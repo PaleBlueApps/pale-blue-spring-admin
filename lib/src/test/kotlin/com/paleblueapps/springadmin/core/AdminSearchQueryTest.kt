@@ -52,11 +52,23 @@ class AdminSearchQueryTest {
     }
 
     @Test
-    fun `ranks contains, then in order, then any order`() {
-        assertEquals(0, AdminSearchQuery.textMatchRank("Berlin", "LI"))
-        assertEquals(1, AdminSearchQuery.textMatchRank("Berlin", "bn"))
-        assertEquals(2, AdminSearchQuery.textMatchRank("Milan", "li"))
-        assertEquals(null, AdminSearchQuery.textMatchRank("Paris", "li"))
+    fun `fuzzy ranks contains, then in order, then any order`() {
+        assertEquals(0, AdminSearchQuery.fuzzyRank("Berlin", "LI"))
+        assertEquals(1, AdminSearchQuery.fuzzyRank("Berlin", "bn"))
+        assertEquals(2, AdminSearchQuery.fuzzyRank("Milan", "li"))
+        assertEquals(null, AdminSearchQuery.fuzzyRank("Paris", "li"))
+    }
+
+    @Test
+    fun `text filters match by contains, ~ by letters in any order`() {
+        val contains = AdminSearchQuery.parse("city=li", fields).filters.single()
+        val fuzzy = AdminSearchQuery.parse("city~li", fields).filters.single()
+        assertEquals(Filter("city", "li", "~"), fuzzy)
+        assertEquals(0, AdminSearchQuery.textRank("LI", contains))
+        assertEquals(1, AdminSearchQuery.textRank("Lisbon", contains))
+        assertEquals(2, AdminSearchQuery.textRank("Berlin", contains))
+        assertEquals(null, AdminSearchQuery.textRank("Milan", contains))
+        assertEquals(2, AdminSearchQuery.textRank("Milan", fuzzy))
     }
 
     @Test
