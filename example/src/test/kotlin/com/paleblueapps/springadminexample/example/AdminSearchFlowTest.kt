@@ -192,6 +192,24 @@ class AdminSearchFlowTest(
     }
 
     @Test
+    fun `null finds rows without a value, != null rows with one`() {
+        assertEquals(setOf("4", "8", "12", "15"), rowIds("/admin/customer", "phone=null", "customer").toSet())
+        assertEquals(11, rowIds("/admin/customer", "phone!=null", "customer").size)
+    }
+
+    @Test
+    fun `!= excludes matches`() {
+        val notDelivered = rowIds("/admin/order", "status!=delivered", "order")
+        assertEquals(setOf("4", "6", "7", "9", "10", "11", "12", "14", "16", "18", "19"), notDelivered.toSet())
+        assertFalse("5" in rowIds("/admin/address", "city!=berl", "address"))
+        assertFalse(rowIds("/admin/orderItem", "product!=noise", "orderItem").any { it == "1" || it == "40" })
+        assertEquals(
+            setOf("7", "8", "10", "11", "14", "15", "17", "18", "19", "20", "22"),
+            rowIds("/admin/order", "createdAt!=2026-01", "order").toSet(),
+        )
+    }
+
+    @Test
     fun `an operator a field can't use matches nothing`() {
         assertEquals(emptyList(), rowIds("/admin/address", "city>m", "address"))
         assertEquals(emptyList(), rowIds("/admin/order", "createdAt=soon", "order"))

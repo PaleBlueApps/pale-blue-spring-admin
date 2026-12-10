@@ -900,8 +900,13 @@ class AdminEntityController(
         val filtersMatch =
             group.filters.all { filter ->
                 val attr = desc.detailAttributes.firstOrNull { it.name == filter.field }
+                val value = readAttributeValue(elem, filter.field, desc)
                 (attr == null || filter.op in crud.allowedOps(attr)) &&
-                    matchesFilter(readAttributeValue(elem, filter.field, desc), filter)
+                    when {
+                        filter.isNull -> (value == null || value == "") != (filter.op == "!=")
+                        filter.op == "!=" -> value == null || !matchesFilter(value, filter.copy(op = "="))
+                        else -> matchesFilter(value, filter)
+                    }
             }
         val qlc = group.text.lowercase()
         val idText = crud.getId(elem)?.toString()?.lowercase()

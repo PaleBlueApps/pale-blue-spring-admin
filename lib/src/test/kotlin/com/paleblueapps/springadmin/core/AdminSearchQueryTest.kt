@@ -19,7 +19,7 @@ class AdminSearchQueryTest {
     @Test
     fun `quoted values keep their spaces`() {
         val parsed = AdminSearchQuery.parse("city=\"San Francisco\"", fields)
-        assertEquals(listOf(Filter("city", "San Francisco")), parsed.filters)
+        assertEquals(listOf(Filter("city", "San Francisco", quoted = true)), parsed.filters)
         assertEquals("", parsed.text)
     }
 
@@ -43,7 +43,7 @@ class AdminSearchQueryTest {
         assertEquals(2, groups.size)
         assertEquals(listOf(Filter("id", "1")), groups[0].filters)
         assertEquals("valencia", groups[0].text)
-        assertEquals(listOf(Filter("city", "San OR Jose")), groups[1].filters)
+        assertEquals(listOf(Filter("city", "San OR Jose", quoted = true)), groups[1].filters)
     }
 
     @Test
@@ -77,6 +77,13 @@ class AdminSearchQueryTest {
     fun `parses comparison operators`() {
         val parsed = AdminSearchQuery.parse("id>=2 id<5 id>1", fields)
         assertEquals(listOf(Filter("id", "2", ">="), Filter("id", "5", "<"), Filter("id", "1", ">")), parsed.filters)
+    }
+
+    @Test
+    fun `null unquoted means no value, quoted it is text`() {
+        val filters = AdminSearchQuery.parse("city=null id!=NULL postalCode=\"null\" city>null", fields).filters
+        assertEquals(listOf(true, true, false, false), filters.map { it.isNull })
+        assertEquals("!=", filters[1].op)
     }
 
     @Test

@@ -488,59 +488,71 @@ class AdminCrudService(
                     null
                 }
             val column = "x.${attr.name}"
+            if (filter.op !in allowedOps(attr)) {
+                conditions += "1 = 0"
+                return@forEachIndexed
+            }
+            // phone=null: no value (or empty text); phone!=null: has one
+            if (filter.isNull) {
+                val empty = if (attr.javaType == String::class.java) " or $column = ''" else ""
+                conditions += if (filter.op == "!=") "not ($column is null$empty)" else "($column is null$empty)"
+                return@forEachIndexed
+            }
+            // status!=shipped: whatever the same filter with = doesn't match, including rows with no value
+            val negate = filter.op == "!="
+            val f = if (negate) filter.copy(op = "=") else filter
+            val matched = mutableListOf<String>()
+            val filterRanks = if (negate) mutableListOf() else ranks
+            val filterRankParams = if (negate) mutableMapOf() else rankParams
             when {
-                filter.op !in allowedOps(attr) -> {
-                    conditions += "1 = 0"
-                }
-
                 // createdAt=2026-02 is the whole month
                 AdminSearchQuery.isDate(attr.javaType) -> {
-                    val range = AdminSearchQuery.dateRange(filter.value, attr.javaType)
-                    conditions +=
-                        if (range == null) "1 = 0" else rangeCondition(column, filter.op, range.first, range.second, false, param, params)
+                    val range = AdminSearchQuery.dateRange(f.value, attr.javaType)
+                    matched +=
+                        if (range == null) "1 = 0" else rangeCondition(column, f.op, range.first, range.second, false, param, params)
                 }
 
                 // A link given as text (product=noise) matches the label the list shows for it, like a text filter
                 value == null && isAssociation(attr) -> {
-                    val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, filter)
+                    val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, f)
                     if (ranked.isEmpty()) {
-                        conditions += "1 = 0"
+                        matched += "1 = 0"
                     } else {
                         val column = "x.${attr.name}.${registry.getByJavaType(attr.javaType)!!.idAttribute}"
                         params[param] = ranked.keys.toList()
-                        conditions += "$column in :$param"
+                        matched += "$column in :$param"
                         // Only the better ranks need their ids bound; the worst is the else
                         val byRank = ranked.entries.groupBy({ it.value }, { it.key }).toSortedMap()
                         val cases =
                             byRank.entries.toList().dropLast(1).map { (rank, ids) ->
-                                rankParams["${param}r$rank"] = ids
+                                filterRankParams["${param}r$rank"] = ids
                                 "when $column in :${param}r$rank then $rank"
                             }
                         // One rank for every match orders nothing, and a bare `order by 0` is read as a column position
-                        if (cases.isNotEmpty()) ranks += "case ${cases.joinToString(" ")} else ${byRank.lastKey()} end"
+                        if (cases.isNotEmpty()) filterRanks += "case ${cases.joinToString(" ")} else ${byRank.lastKey()} end"
                     }
                 }
 
                 // A value that can't be read as this field's type (e.g. id=abc) can't match anything
                 value == null -> {
-                    conditions += "1 = 0"
+                    matched += "1 = 0"
                 }
 
                 isAssociation(attr) -> {
                     val target = registry.getByJavaType(attr.javaType)!!
                     params[param] = value
-                    conditions += "x.${attr.name}.${target.idAttribute} = :$param"
+                    matched += "x.${attr.name}.${target.idAttribute} = :$param"
                 }
 
                 // city=li: contains "li", exact matches first, then ones starting with it
-                attr.javaType == String::class.java && !filter.fuzzy -> {
+                attr.javaType == String::class.java && !f.fuzzy -> {
                     val text = value as String
                     val column = "lower(x.${attr.name})"
                     params[param] = "%${likeEscape(text)}%"
-                    conditions += "$column like :$param $LIKE_ESCAPE"
-                    rankParams["${param}e"] = text
-                    rankParams["${param}p"] = "${likeEscape(text)}%"
-                    ranks += "case when $column = :${param}e then 0 when $column like :${param}p $LIKE_ESCAPE then 1 else 2 end"
+                    matched += "$column like :$param $LIKE_ESCAPE"
+                    filterRankParams["${param}e"] = text
+                    filterRankParams["${param}p"] = "${likeEscape(text)}%"
+                    filterRanks += "case when $column = :${param}e then 0 when $column like :${param}p $LIKE_ESCAPE then 1 else 2 end"
                 }
 
                 // city~li: has all its letters, in any order, so Milan matches too.
@@ -548,26 +560,28 @@ class AdminCrudService(
                 attr.javaType == String::class.java -> {
                     val text = value as String
                     val column = "lower(x.${attr.name})"
-                    conditions +=
+                    matched +=
                         text.toSet().mapIndexed { i, c ->
                             params["${param}c$i"] = "%${likeEscape(c.toString())}%"
                             "$column like :${param}c$i $LIKE_ESCAPE"
                         }
-                    rankParams["${param}s"] = "%${likeEscape(text)}%"
-                    rankParams["${param}o"] = text.map { likeEscape(it.toString()) }.joinToString("%", "%", "%")
-                    ranks +=
+                    filterRankParams["${param}s"] = "%${likeEscape(text)}%"
+                    filterRankParams["${param}o"] = text.map { likeEscape(it.toString()) }.joinToString("%", "%", "%")
+                    filterRanks +=
                         "case when $column like :${param}s $LIKE_ESCAPE then 0 when $column like :${param}o $LIKE_ESCAPE then 1 else 2 end"
                 }
 
                 value is Number -> {
-                    conditions += rangeCondition(column, filter.op, value, value, true, param, params)
+                    matched += rangeCondition(column, f.op, value, value, true, param, params)
                 }
 
                 else -> {
                     params[param] = value
-                    conditions += "$column = :$param"
+                    matched += "$column = :$param"
                 }
             }
+            val condition = matched.joinToString(" and ")
+            conditions += if (negate) "($column is null or not ($condition))" else condition
         }
 
         if (group.text.isNotBlank()) {
@@ -586,15 +600,15 @@ class AdminCrudService(
     fun allowedOps(attr: Attribute<*, *>): Set<String> =
         when {
             attr.javaType == String::class.java || isAssociation(attr) -> {
-                setOf("=", "~")
+                setOf("=", "!=", "~")
             }
 
             AdminSearchQuery.isDate(attr.javaType) || Number::class.java.isAssignableFrom(attr.javaType.kotlin.javaObjectType) -> {
-                setOf("=") + AdminSearchQuery.comparisons
+                setOf("=", "!=") + AdminSearchQuery.comparisons
             }
 
             else -> {
-                setOf("=")
+                setOf("=", "!=")
             }
         }
 

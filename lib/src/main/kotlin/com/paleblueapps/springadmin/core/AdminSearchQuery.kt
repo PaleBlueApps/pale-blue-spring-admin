@@ -12,7 +12,8 @@ import java.time.ZoneId
  * and the remaining free text. Text filters match values containing the text; `field~text`
  * matches values with all its letters in any order instead (`city~li` also finds Milan).
  * Numbers and dates also compare: `price>=100`, `createdAt<2026-02`; a partial date covers
- * its whole year, month or day. Only names in [fields] count as filters (matched
+ * its whole year, month or day. `phone=null` finds rows without one, and `status!=shipped`
+ * everything else, rows without a status included. Only names in [fields] count as filters (matched
  * case-insensitively); anything else, like `foo=bar`, stays part of the free text.
  * Values with spaces can be quoted: `city="San Francisco"`. Quoting the whole term,
  * `"city=san"`, searches for that literal text instead of filtering.
@@ -27,15 +28,19 @@ data class AdminSearchQuery(
     data class Filter(
         val field: String,
         val value: String,
-        // =, ~ (letters in any order), >, >=, < or <=
+        // =, !=, ~ (letters in any order), >, >=, < or <=
         val op: String = "=",
+        val quoted: Boolean = false,
     ) {
         val fuzzy get() = op == "~"
+
+        // phone=null / phone!=null; a quoted "null" is the text
+        val isNull get() = !quoted && value.equals("null", ignoreCase = true) && op in setOf("=", "!=")
     }
 
     companion object {
         // A whole term that is a filter: field=value, field>=value or field="value with spaces"
-        private val filterToken = Regex("""(\w+)(>=|<=|=|~|>|<)("[^"]*"|[^\s"]*)""")
+        private val filterToken = Regex("""(\w+)(!=|>=|<=|=|~|>|<)("[^"]*"|[^\s"]*)""")
 
         /** Operators that compare, for numbers and dates. */
         val comparisons = setOf(">", ">=", "<", "<=")
@@ -210,9 +215,10 @@ data class AdminSearchQuery(
                 terms.filter { t ->
                     val match = filterToken.matchEntire(t) ?: return@filter true
                     val field = fields.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) } ?: return@filter true
-                    val value = match.groupValues[3].removeSurrounding("\"")
+                    val raw = match.groupValues[3]
+                    val value = raw.removeSurrounding("\"")
                     // A bare "id=" (just picked from the suggestions) filters nothing yet
-                    if (value.isNotBlank()) filters += Filter(field, value, match.groupValues[2])
+                    if (value.isNotBlank()) filters += Filter(field, value, match.groupValues[2], raw.startsWith("\""))
                     false
                 }
             // Quotes left in the text only marked literal terms, so drop them before matching
