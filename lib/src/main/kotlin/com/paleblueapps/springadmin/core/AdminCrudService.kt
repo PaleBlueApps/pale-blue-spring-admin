@@ -3,6 +3,7 @@ package com.paleblueapps.springadmin.core
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Lob
 import jakarta.persistence.Query
+import jakarta.persistence.TypedQuery
 import jakarta.persistence.metamodel.Attribute
 import org.springframework.beans.BeanWrapperImpl
 import org.springframework.transaction.annotation.Transactional
@@ -50,9 +51,10 @@ class AdminCrudService(
                 // No sort and nothing to rank by: id order keeps pages stable
                 buildOrderClause(safeSort, dir).ifEmpty { " order by x.${desc.idAttribute}" }
             }
+        // The page's ids first, then those rows (see fetchByIds)
         val queryString =
             buildString {
-                append("select x from ")
+                append("select x.${desc.idAttribute} from ")
                 append(desc.jpaName)
                 append(" x")
                 append(search.joinClause)
@@ -60,17 +62,12 @@ class AdminCrudService(
                 append(orderClause)
             }
 
-        @Suppress("UNCHECKED_CAST")
-        val query =
-            entityManager.createQuery(
-                queryString,
-                desc.javaType as Class<Any>,
-            )
+        val query = entityManager.createQuery(queryString, Any::class.java)
         query.applyPaging(page = page, size = size)
         query.applySearch(search)
         if (byRank) search.rankParams.forEach { (name, value) -> query.setParameter(name, value) }
 
-        val result = query.resultList
+        val result = fetchByIds(desc, query.resultList)
 
         val countJpql =
             buildString {
@@ -138,15 +135,32 @@ class AdminCrudService(
     ): List<Any> {
         val desc = relation.source
 
-        @Suppress("UNCHECKED_CAST")
         val query =
             entityManager
                 .createQuery(
-                    "select x from ${desc.jpaName} x where x.${relation.attribute} = :parent order by x.${desc.idAttribute} asc",
-                    desc.javaType as Class<Any>,
+                    "select x.${desc.idAttribute} from ${desc.jpaName} x where x.${relation.attribute} = :parent order by x.${desc.idAttribute} asc",
+                    Any::class.java,
                 ).setParameter("parent", parent)
         if (limit > 0) query.maxResults = limit
-        return query.resultList
+        return fetchByIds(desc, query.resultList)
+    }
+
+    // Rows by id, in that order, with their linked records joined in: one query, not one per row. Pages pick
+    // their ids first, so the join only touches the rows shown (a linked table's @Formula columns can be costly).
+    private fun fetchByIds(
+        desc: AdminEntityDescriptor,
+        ids: List<Any>,
+    ): List<Any> {
+        if (ids.isEmpty()) return emptyList()
+        @Suppress("UNCHECKED_CAST")
+        val rows =
+            entityManager
+                .createQuery("select x from ${desc.jpaName} x where x.${desc.idAttribute} in :ids", desc.javaType as Class<Any>)
+                .setParameter("ids", ids)
+                .withLinkedRecords(desc)
+                .resultList
+                .associateBy { getId(it) }
+        return ids.mapNotNull { rows[it] }
     }
 
     fun countReferencing(
@@ -299,7 +313,7 @@ class AdminCrudService(
                 desc.javaType as Class<Any>,
             )
         query.applySearch(search)
-        return query.resultList
+        return query.withLinkedRecords(desc).resultList
     }
 
     private fun shouldSortInMemory(
@@ -851,6 +865,16 @@ class AdminCrudService(
         if (attr.javaType != String::class.java) return false
         val annotated = attr.javaMember as? AnnotatedElement
         return annotated?.getAnnotation(Lob::class.java) == null
+    }
+
+    // Joins in the rows' linked records, whose names the lists show
+    private fun <T> TypedQuery<T>.withLinkedRecords(desc: AdminEntityDescriptor): TypedQuery<T> {
+        val links = desc.detailAttributes.filter(::isAssociation)
+        if (links.isEmpty()) return this
+        @Suppress("UNCHECKED_CAST")
+        val graph = entityManager.createEntityGraph(desc.javaType as Class<Any>)
+        links.forEach { graph.addAttributeNodes(it.name) }
+        return setHint("jakarta.persistence.loadgraph", graph)
     }
 
     private fun isAssociation(attr: Attribute<*, *>): Boolean =
