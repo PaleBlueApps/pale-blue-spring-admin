@@ -7,7 +7,7 @@
   <body>
     <nav id="crumbs"></nav>
     <!-- No header or sidebar here (bare): just the site's name and the form, in the middle of the page -->
-    <div id="page" class="mx-auto my-auto w-full max-w-sm py-10">
+    <div id="page" class="mx-auto w-full max-w-sm py-10">
       <div class="mb-6 flex items-center justify-center gap-2.5 text-[19px] font-semibold tracking-tight">
         <img th:if="${logoUrl != null}" th:src="@{${logoUrl}}" alt="" class="h-8 w-8 shrink-0 rounded-[7px]" />
         <span th:if="${logoUrl == null}" class="h-4 w-4 shrink-0 rounded-[4px] bg-dj-accent" aria-hidden="true"></span>

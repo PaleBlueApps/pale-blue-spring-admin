@@ -255,7 +255,8 @@
       <main class="flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4 sm:px-8">
         <div th:if="${message}" class="alert-success mt-5" role="status" th:text="${message}"></div>
         <div th:if="${error}" class="alert-error mt-5" role="alert" th:text="${error}"></div>
-        <div th:insert="${content}"></div>
+        <!-- The login page (bare) sits in the middle of the window -->
+        <div th:insert="${content}" th:classappend="${bare == true} ? 'my-auto'"></div>
         <!-- No sidebar on small screens, so the credit sits at the end of the page instead -->
         <div class="mt-auto flex justify-center pt-6 md:hidden" th:insert="~{sda/fragments :: credit}" th:unless="${popup == true or bare == true}"></div>
       </main>
