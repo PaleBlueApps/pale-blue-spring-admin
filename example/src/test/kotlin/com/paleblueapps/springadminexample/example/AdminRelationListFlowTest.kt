@@ -81,6 +81,13 @@ class AdminRelationListFlowTest(
     }
 
     @Test
+    fun `sort and page links encode the search text`() {
+        mockMvc
+            .get("/admin/customer") { param("q", "a&b#c") }
+            .andExpect { content { string(Matchers.containsString("q=a%26b%23c")) } }
+    }
+
+    @Test
     fun `a huge page number shows an empty page instead of failing`() {
         for (url in listOf("/admin/category/1/rel/product.category", "/admin/customer/1/rel/orders", "/admin/product")) {
             mockMvc.get(url) { param("page", "100000000") }.andExpect { status { isOk() } }
@@ -96,12 +103,12 @@ class AdminRelationListFlowTest(
                     param("dir", "desc")
                 }.andExpect {
                     status { isOk() }
-                    content { string(Matchers.containsString("2026-01-26T08:15")) }
+                    content { string(Matchers.containsString("2026-01-26 08:15")) }
                 }.andReturn()
                 .response
                 .contentAsString
 
-        val tableBody = content.substringAfter("<tbody class=\"divide-y divide-gray-100\">")
+        val tableBody = content.substringAfter("<tbody class=\"tbody\">")
 
         // stored as "2026-01-26 08:15:00.000", "2026-01-26 01:15:00" and "2026-01-25 19:50:13.947"
         assertTrue(tableBody.indexOf(">ORD-2026-1002</span") < tableBody.indexOf(">ORD-2026-1003</span"))
@@ -129,7 +136,7 @@ class AdminRelationListFlowTest(
         @DynamicPropertySource
         fun registerProperties(registry: DynamicPropertyRegistry) {
             registry.add("spring.datasource.url") {
-                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on"
+                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on&date_class=TEXT"
             }
         }
     }

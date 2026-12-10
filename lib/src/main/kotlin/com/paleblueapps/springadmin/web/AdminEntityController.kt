@@ -17,6 +17,7 @@ import org.springframework.beans.BeanWrapperImpl
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
+import org.springframework.util.MultiValueMap
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PathVariable
@@ -29,6 +30,9 @@ import org.springframework.web.util.UriUtils
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 @Controller
 @RequestMapping(path = ["\${spring.data.admin.base-path:/admin}"])
@@ -54,7 +58,7 @@ class AdminEntityController(
         desc: AdminEntityDescriptor,
     ): List<List<Any?>> =
         content.map { entityObj ->
-            attributeTitles.map { attribute -> readAttributeValue(entityObj, attribute, desc) }
+            attributeTitles.map { attribute -> displayValue(readAttributeValue(entityObj, attribute, desc)) }
         }
 
     private fun buildRowIds(content: List<Any>): List<Any?> = content.map { crud.getId(it) }
@@ -63,6 +67,7 @@ class AdminEntityController(
 
     private fun addCommonUiContext(model: Model) {
         model.addAttribute("title", props.ui.title)
+        model.addAttribute("logoUrl", props.ui.logoUrl)
         model.addAttribute("basePath", props.basePath)
         model.addAttribute("entities", registry.all())
         model.addAttribute("labels", AdminLabels)
@@ -131,13 +136,13 @@ class AdminEntityController(
     @PostMapping("{entity}")
     fun create(
         @PathVariable entity: String,
-        @RequestParam params: Map<String, String>,
+        @RequestParam params: MultiValueMap<String, String>,
         redirectAttributes: RedirectAttributes,
     ): String {
         val desc = getDescriptorOr404(entity)
 
         return try {
-            val created = crud.create(entity, params)
+            val created = crud.create(entity, lastValues(params))
             val createdId =
                 crud.getId(created)?.toString()
                     ?: throw IllegalStateException("Could not determine the new ${desc.displayName} identifier.")
@@ -295,6 +300,7 @@ class AdminEntityController(
             showRelations = true,
             id = id,
         )
+        model.addAttribute("objectLabel", found.toString())
 
         return "sda/entity-detail"
     }
@@ -303,13 +309,13 @@ class AdminEntityController(
     fun update(
         @PathVariable entity: String,
         @PathVariable id: String,
-        @RequestParam params: Map<String, String>,
+        @RequestParam params: MultiValueMap<String, String>,
         redirectAttributes: RedirectAttributes,
     ): String {
         val desc = getDescriptorOr404(entity)
 
         return try {
-            crud.update(entity, id, params)
+            crud.update(entity, id, lastValues(params))
             redirectAttributes.addFlashAttribute("message", "The ${desc.displayName} \"$id\" was saved successfully.")
             "redirect:${props.basePath}/${desc.entityName}/$id"
         } catch (ex: IllegalArgumentException) {
@@ -536,7 +542,7 @@ class AdminEntityController(
             "targetEntity" to (targetDesc?.entityName ?: ""),
             "targetDisplayName" to (targetDesc?.displayName ?: name),
             "attributeTitles" to attributeTitles,
-            "rows" to items.map { elem -> attributeTitles.map { readPropertyValue(elem, it) } },
+            "rows" to items.map { elem -> attributeTitles.map { displayValue(readPropertyValue(elem, it)) } },
             "cellLinks" to buildCellLinks(attributeTitles, items),
             "rowIds" to items.map { crud.getId(it) },
             "totalCount" to totalCount,
@@ -569,6 +575,14 @@ class AdminEntityController(
     private fun mappedByOf(field: java.lang.reflect.Field): String? =
         (field.getAnnotation(OneToMany::class.java)?.mappedBy ?: field.getAnnotation(ManyToMany::class.java)?.mappedBy)
             ?.takeIf { it.isNotBlank() }
+
+    // Table cells only: dates without the ISO "T" and seconds noise. Sorting uses the raw values.
+    private fun displayValue(value: Any?): Any? =
+        when (value) {
+            is LocalDateTime -> value.format(CELL_DATE_TIME)
+            is OffsetDateTime -> value.format(CELL_DATE_TIME)
+            else -> value
+        }
 
     private fun readFieldValue(
         target: Any,
@@ -665,15 +679,21 @@ class AdminEntityController(
             }
         }
 
+    // Checkboxes and optional selects post a hidden fallback first, so the real control's value is the last one
+    private fun lastValues(params: MultiValueMap<String, String>): Map<String, String> = params.mapValues { it.value.last() }
+
+    private fun inputDateTime(value: LocalDateTime): String = value.truncatedTo(ChronoUnit.MILLIS).toString()
+
     private fun formatValue(
         attr: Attribute<*, *>,
         value: Any?,
     ): String? =
+        // datetime-local takes at most millisecond precision and has no offset, so offsets show in the server's zone
         when (value) {
             null -> null
             is LocalDate -> value.toString()
-            is LocalDateTime -> value.toString().substringBeforeLast(":")
-            is OffsetDateTime -> value.toLocalDateTime().toString().substringBeforeLast(":")
+            is LocalDateTime -> inputDateTime(value)
+            is OffsetDateTime -> inputDateTime(value.atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime())
             is Boolean -> value.toString()
             else -> if (isAssociation(attr)) null else value.toString()
         }
@@ -783,6 +803,8 @@ class AdminEntityController(
 
         addCommonUiContext(model)
         model.addAttribute("parentDescriptor", parentDesc)
+        model.addAttribute("parentId", id)
+        model.addAttribute("parentLabel", parent.toString())
         model.addAttribute("descriptor", targetDesc)
         model.addAttribute("relName", inverse?.attribute ?: rel)
         model.addAttribute("cellLinks", cellLinks)
@@ -879,5 +901,9 @@ class AdminEntityController(
             size = pageSize,
             totalElements = total.toLong(),
         )
+    }
+
+    private companion object {
+        val CELL_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     }
 }

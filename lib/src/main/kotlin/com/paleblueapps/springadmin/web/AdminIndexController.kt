@@ -16,6 +16,7 @@ class AdminIndexController(
     @GetMapping("")
     fun index(model: Model): String {
         model.addAttribute("title", props.ui.title)
+        model.addAttribute("logoUrl", props.ui.logoUrl)
         model.addAttribute("entities", registry.all())
         model.addAttribute("basePath", props.basePath)
         model.addAttribute(

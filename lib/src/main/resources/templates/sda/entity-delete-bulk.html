@@ -2,66 +2,38 @@
 <html
   xmlns:th="http://www.thymeleaf.org"
   lang="en"
-  th:replace="~{sda/base :: layout(~{::body})}"
+  th:replace="~{sda/base :: layout(~{::#crumbs}, ~{::#page})}"
 >
   <body>
-    <div class="pb-6">
-      <h2 class="text-xl font-semibold mb-4 pt-6">
-        <a th:href="${basePath}" class="text-blue-600 hover:underline"
-          >Entities</a
-        >
-        <span class="text-gray-400">/</span>
-        <a
-          th:href="${basePath + '/' + descriptor.entityName}"
-          class="text-blue-600 hover:underline"
-          th:text="${descriptor.displayName}"
-          >Entity</a
-        >
-        <span class="text-gray-400">/</span>
-        <span class="text-red-700">Delete</span>
-      </h2>
-
-      <p
-        class="mb-4 text-sm text-gray-800"
-        th:text="${'Are you sure you want to delete the selected ' + descriptor.displayName + ' objects?'}"
-      >
+    <nav id="crumbs" class="crumbs" aria-label="Breadcrumb">
+      <a th:href="@{${basePath}}">Home</a>
+      <span class="crumbs-sep">›</span>
+      <a th:href="@{${basePath + '/' + descriptor.entityName}}" th:text="${descriptor.displayName}">Entity</a>
+      <span class="crumbs-sep">›</span>
+      <span>Delete multiple objects</span>
+    </nav>
+    <div
+      id="page"
+      class="max-w-2xl space-y-4 pb-10 pt-5 text-[13px]"
+      th:with="listUrl=${basePath + '/' + descriptor.entityName}"
+    >
+      <h1 class="page-title">Are you sure?</h1>
+      <p th:text="${'Are you sure you want to delete the selected ' + descriptor.displayName + ' objects?'}">
         Are you sure you want to delete the selected objects?
       </p>
-
-      <ul class="mb-6 list-disc pl-6 text-sm text-gray-900 space-y-1">
-        <li th:each="object : ${deleteObjects}" th:text="${object['label']}">
-          Object
+      <h2 class="font-semibold" th:text="${#lists.size(deleteObjects) + ' to delete'}">Objects</h2>
+      <ul class="max-h-80 list-disc space-y-1 overflow-y-auto pl-6">
+        <li th:each="object : ${deleteObjects}">
+          <span th:text="${descriptor.displayName + ': '}">Entity: </span>
+          <span th:text="${object['label']}">Object</span>
         </li>
       </ul>
-
-      <form
-        th:action="@{${basePath + '/' + descriptor.entityName + '/delete'}}"
-        method="post"
-        class="flex items-center gap-3 text-sm"
-      >
-        <input
-          th:if="${_csrf != null}"
-          type="hidden"
-          th:name="${_csrf.parameterName}"
-          th:value="${_csrf.token}"
-        />
-        <input
-          th:each="selectedId : ${selectedIds}"
-          type="hidden"
-          name="selectedIds"
-          th:value="${selectedId}"
-        />
-        <button
-          type="submit"
-          class="rounded border border-red-700 bg-red-700 px-3 py-2 font-medium text-white hover:bg-red-800"
-        >
-          Yes, I'm sure
-        </button>
-        <a
-          th:href="${basePath + '/' + descriptor.entityName}"
-          class="text-blue-600 hover:underline"
-          >No, take me back</a
-        >
+      <p class="muted">This can't be undone.</p>
+      <form th:action="@{${listUrl + '/delete'}}" method="post" class="flex flex-wrap items-center gap-3 pt-2">
+        <input th:if="${_csrf != null}" type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+        <input th:each="selectedId : ${selectedIds}" type="hidden" name="selectedIds" th:value="${selectedId}" />
+        <button type="submit" class="btn-danger">Yes, I'm sure</button>
+        <a th:href="@{${listUrl}}" class="btn-plain">No, take me back</a>
       </form>
     </div>
   </body>
