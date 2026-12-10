@@ -1,0 +1,21 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Saved</title>
+  </head>
+  <body>
+    <!-- Shown only if the popup can't close itself, e.g. it was opened in a tab of its own -->
+    <p th:text="${'Saved ' + createdLabel + '. You can close this window.'}">Saved. You can close this window.</p>
+    <script th:inline="javascript">
+      // Like Django's dismissAddRelatedObjectPopup: the opener adds the record to its list and selects it
+      if (window.opener) {
+        window.opener.postMessage(
+          { type: "sda-added", id: /*[[${createdId}]]*/ "1", label: /*[[${createdLabel}]]*/ "Record" },
+          window.location.origin,
+        );
+        window.close();
+      }
+    </script>
+  </body>
+</html>

@@ -1,6 +1,7 @@
 package com.paleblueapps.springadmin.core
 
 import com.paleblueapps.springadmin.annotation.AdminComputedField
+import com.paleblueapps.springadmin.annotation.AdminInline
 import jakarta.persistence.EntityManager
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.ManyToMany
@@ -61,6 +62,23 @@ class AdminEntityRegistry(
                 }.map { attr -> AdminInverseRelation(source = source, attribute = attr.name) }
         }
     }
+
+    /** [target]'s collections marked @AdminInline, edited inside its form. */
+    fun inlines(target: AdminEntityDescriptor): List<AdminInlineRelation> =
+        entityManager.metamodel
+            .entity(target.javaType)
+            .pluralAttributes
+            .mapNotNull { plural ->
+                val member = plural.javaMember as? AnnotatedElement ?: return@mapNotNull null
+                val inline = member.getAnnotation(AdminInline::class.java) ?: return@mapNotNull null
+                val mappedBy = member.getAnnotation(OneToMany::class.java)?.mappedBy?.takeIf { it.isNotBlank() }
+                val source = getByJavaType(plural.elementType.javaType)
+                // Rows are saved by setting their link back to the parent, so it needs mappedBy
+                check(mappedBy != null && source != null) {
+                    "@AdminInline ${target.displayName}.${plural.name} must be a @OneToMany(mappedBy = ...) of an admin entity."
+                }
+                AdminInlineRelation(plural.name, AdminInverseRelation(source, mappedBy), inline.extra)
+            }
 
     private fun discoverEntities(): Map<String, AdminEntityDescriptor> =
         mutableMapOf<String, AdminEntityDescriptor>()
@@ -137,6 +155,13 @@ class AdminEntityRegistry(
                 }
             }.toMap()
 }
+
+data class AdminInlineRelation(
+    // The parent's collection field, also the prefix of its rows' form fields: items-0-product
+    val name: String,
+    val relation: AdminInverseRelation,
+    val extra: Int,
+)
 
 data class AdminInverseRelation(
     val source: AdminEntityDescriptor,

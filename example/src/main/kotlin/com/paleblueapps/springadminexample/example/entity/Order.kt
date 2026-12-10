@@ -1,5 +1,6 @@
 package com.paleblueapps.springadminexample.example.entity
 
+import com.paleblueapps.springadmin.annotation.AdminInline
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -33,6 +34,8 @@ class Order(
     @ManyToOne
     @JoinColumn(name = "shipping_address_id", foreignKey = ForeignKey(name = "fk_orders_address"))
     var shippingAddress: Address? = null,
+    // Order items are edited in the order's form
+    @AdminInline
     @OneToMany(mappedBy = "order", fetch = FetchType.LAZY)
     var items: MutableList<OrderItem> = mutableListOf(),
     createdAt: LocalDateTime,

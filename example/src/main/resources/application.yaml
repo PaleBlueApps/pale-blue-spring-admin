@@ -4,6 +4,8 @@ spring:
     driver-class-name: org.sqlite.JDBC
 
   jpa:
+    # Like many real apps: no session while views render. The admin must still work.
+    open-in-view: false
     hibernate:
       ddl-auto: update
     database-platform: org.hibernate.community.dialect.SQLiteDialect

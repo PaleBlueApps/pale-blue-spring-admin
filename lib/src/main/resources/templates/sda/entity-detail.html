@@ -28,6 +28,7 @@
       <form id="entity-edit-form" th:action="@{${formAction}}" method="post">
         <div class="space-y-4">
         <input th:if="${_csrf != null}" type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+        <input th:if="${popup}" type="hidden" name="_popup" value="1" />
         <fieldset class="module">
           <div class="divide-y divide-dj-hairline">
             <div
@@ -45,84 +46,68 @@
                 >
               </label>
               <div class="max-w-xl">
-                <input
-                  th:if="${field['inputType'] != 'textarea' and field['inputType'] != 'checkbox' and field['relation'] != true}"
-                  th:type="${field['inputType']}"
-                  th:id="${'field-' + field['name']}"
-                  th:name="${field['name']}"
-                  th:step="${field['inputType'] == 'datetime-local' ? 'any' : null}"
-                  th:value="${field['value']}"
-                  th:readonly="${field['readonly']}"
-                  th:required="${field['required']}"
-                  class="input w-full"
-                />
-
-                <textarea
-                  th:if="${field['inputType'] == 'textarea'}"
-                  th:id="${'field-' + field['name']}"
-                  th:name="${field['name']}"
-                  th:readonly="${field['readonly']}"
-                  th:required="${field['required']}"
-                  rows="5"
-                  class="input w-full"
-                  th:text="${field['value']}"
-                ></textarea>
-
-                <span th:if="${field['inputType'] == 'checkbox' and field['relation'] != true}">
-                  <input type="hidden" th:name="${field['name']}" value="false" th:if="${field['readonly'] != true}" />
-                  <input
-                    type="checkbox"
-                    th:id="${'field-' + field['name']}"
-                    th:name="${field['name']}"
-                    value="true"
-                    th:checked="${field['value'] == 'true'}"
-                    th:disabled="${field['readonly']}"
-                    class="checkbox align-middle"
-                    th:aria-label="${field['label']}"
-                  />
-                </span>
-
-                <div th:if="${field['relation'] == true}" class="flex flex-wrap items-center gap-3">
-                  <input
-                    type="hidden"
-                    th:name="${field['name']}"
-                    value=""
-                    th:if="${field['required'] != true and field['readonly'] != true}"
-                  />
-                  <select
-                    th:id="${'field-' + field['name']}"
-                    th:name="${field['name']}"
-                    th:disabled="${field['readonly']}"
-                    th:required="${field['required']}"
-                    class="input min-w-0 flex-1"
-                  >
-                    <option value="" th:if="${field['required'] != true}">---------</option>
-                    <option
-                      th:each="option : ${field['relationOptions']}"
-                      th:value="${option['id']}"
-                      th:selected="${option['id'] == field['relationValue']}"
-                      th:text="${option['label']}"
-                    >
-                      Option
-                    </option>
-                  </select>
-                  <a
-                    th:if="${field['relationValue'] != null and field['relationEntityName'] != null}"
-                    th:href="@{${basePath + '/' + field['relationEntityName'] + '/' + field['relationValue']}}"
-                    class="add-link"
-                    th:title="${'Open the selected ' + field['label']}"
-                    >✎ Open</a
-                  >
-                </div>
+                <th:block th:replace="~{sda/fragments :: fieldInput(${field}, ${field['name']}, ${'field-' + field['name']}, false)}"></th:block>
               </div>
             </div>
           </div>
         </fieldset>
 
+
+        <!-- Inline tables (@AdminInline), like Django's TabularInline: edit, delete and add related rows with this record -->
+        <fieldset class="module" th:each="inline : ${inlines}" th:attr="data-inline=${inline['prefix']}">
+          <legend class="sr-only" th:text="${inline['title']}">Items</legend>
+          <h2 class="caption" aria-hidden="true">
+            <span th:text="${inline['title']}">Items</span>
+          </h2>
+          <div class="overflow-x-auto">
+            <table class="table">
+              <thead class="thead">
+                <tr>
+                  <th scope="col" class="th" th:each="column : ${inline['columns']}">
+                    <span th:text="${column['label']}">Field</span><span th:if="${column['required'] == true}" class="ml-0.5 text-dj-delete" aria-hidden="true">*</span>
+                  </th>
+                  <th scope="col" class="th w-0 text-center">Delete?</th>
+                </tr>
+              </thead>
+              <tbody class="tbody" data-inline-rows>
+                <tr th:each="row, rStat : ${inline['rows']}" th:with="p=${inline['prefix'] + '-' + rStat.index + '-'}">
+                  <td th:each="field : ${row['fields']}" class="td align-top">
+                    <th:block th:replace="~{sda/fragments :: fieldInput(${field}, ${p + field['name']}, ${p + field['name']}, true)}"></th:block>
+                  </td>
+                  <td class="td text-center align-top">
+                    <th:block th:if="${row['id'] != null}">
+                      <input type="hidden" th:name="${p + '_id'}" th:value="${row['id']}" />
+                      <input
+                        type="checkbox"
+                        class="checkbox mt-2"
+                        th:name="${p + '_delete'}"
+                        value="true"
+                        th:aria-label="${'Delete this ' + inline['itemName']}"
+                      />
+                    </th:block>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <!-- A new row: ROWINDEX in its field names and ids becomes its number -->
+          <template data-inline-template>
+            <tr th:with="p=${inline['prefix'] + '-ROWINDEX-'}">
+              <td th:each="field : ${inline['blank']}" class="td align-top">
+                <th:block th:replace="~{sda/fragments :: fieldInput(${field}, ${p + field['name']}, ${p + field['name']}, true)}"></th:block>
+              </td>
+              <td class="td"></td>
+            </tr>
+          </template>
+          <div class="border-t border-dj-hairline px-4 py-2.5">
+            <button type="button" class="add-link" data-inline-add th:text="${'+ Add another ' + inline['itemName']}">+ Add another</button>
+          </div>
+        </fieldset>
         <div class="submit-row">
           <a th:if="${showDelete}" th:href="@{${listUrl + '/' + id + '/delete'}}" class="btn-danger">Delete</a>
           <div class="ml-auto flex flex-wrap items-center gap-3">
-            <a th:href="@{${listUrl}}" class="btn-ghost px-1">Cancel</a>
+            <a th:unless="${popup}" th:href="@{${listUrl}}" class="btn-ghost px-1">Cancel</a>
+            <button th:if="${popup}" type="button" class="btn-ghost px-1" onclick="window.close()">Cancel</button>
             <button type="submit" class="btn-primary" th:text="${submitLabel}">Save</button>
           </div>
         </div>
@@ -144,6 +129,7 @@
               <span th:text="${rel['totalCount'] + (rel['totalCount'] == 1 ? ' record' : ' records')}">0 records</span>
               <span th:if="${rel['limited'] == true}" class="opacity-80" th:text="${'(first ' + rel['previewLimit'] + ' shown)'}">(first 25 shown)</span>
               <a
+                th:if="${rel['totalCount'] > 0}"
                 class="font-semibold"
                 th:href="@{${listUrl + '/' + id + '/rel/' + rel['name']}}"
                 >View all</a
@@ -202,6 +188,212 @@
             e.returnValue = "";
           });
         }
+
+        // "+ Add another" under an inline table: a copy of its blank row, numbered after the last
+        document.addEventListener("click", function (e) {
+          const button = e.target.closest && e.target.closest("[data-inline-add]");
+          if (!button) return;
+          const inline = button.closest("[data-inline]");
+          const rows = inline.querySelector("[data-inline-rows]");
+          const row = inline.querySelector("template[data-inline-template]").content.firstElementChild.cloneNode(true);
+          // Only attributes, so a product named ROWINDEX keeps its name
+          row.querySelectorAll("[name], [id], [data-add-related], [aria-controls]").forEach((el) => {
+            for (const attr of ["name", "id", "data-add-related", "aria-controls"]) {
+              const v = el.getAttribute(attr);
+              if (v) el.setAttribute(attr, v.replace("ROWINDEX", String(rows.rows.length)));
+            }
+          });
+          rows.append(row);
+          row.querySelector("input, select, textarea")?.focus();
+        });
+
+        // Linked-record search boxes, like Django's autocomplete: typing asks the server for up to 20
+        // matches; pick one with the mouse, or the arrow keys and Enter. The hidden input next to the box
+        // holds the chosen id; leaving the box with its text cleared clears the choice, anything else
+        // typed but not picked goes back to the chosen record's name.
+        const ac = { input: null, results: [], more: false, active: -1, timer: 0, seq: 0 };
+        const acParts = (input) => {
+          const box = input.closest("[data-autocomplete]");
+          return { box, hidden: box.querySelector("[data-autocomplete-value]"), list: box.querySelector("[role=listbox]") };
+        };
+        const isAcInput = (el) => el && el.matches && el.matches("[data-autocomplete] input[role=combobox]") && !el.readOnly;
+        // The list is fixed to the window so the form's card doesn't clip it
+        const placeList = () => {
+          if (!ac.input) return;
+          const r = ac.input.getBoundingClientRect();
+          // Open downwards unless there's more room above; never past the window's edge
+          const below = window.innerHeight - r.bottom - 12;
+          const above = r.top - 12;
+          const up = below < 256 && above > below;
+          Object.assign(acParts(ac.input).list.style, {
+            left: r.left + "px",
+            width: r.width + "px",
+            top: up ? "" : r.bottom + 4 + "px",
+            bottom: up ? window.innerHeight - r.top + 4 + "px" : "",
+            maxHeight: Math.min(256, up ? above : below) + "px",
+          });
+        };
+        const renderList = () => {
+          const input = ac.input;
+          const { list } = acParts(input);
+          const item = (text, cls) => {
+            const li = document.createElement("li");
+            li.role = "presentation";
+            li.textContent = text;
+            li.className = "px-3 py-1.5 text-[12px] text-dj-quiet " + (cls || "");
+            return li;
+          };
+          list.replaceChildren(
+            ...ac.results.map((r, i) => {
+              const li = document.createElement("li");
+              li.id = list.id + "-" + i;
+              li.role = "option";
+              li.textContent = r.label;
+              li.className = "cursor-pointer truncate px-3 py-1.5 text-[13px] text-dj-fg hover:bg-dj-tint" + (i === ac.active ? " bg-dj-tint" : "");
+              li.setAttribute("aria-selected", i === ac.active);
+              // mousedown keeps focus in the box, so leaving it doesn't undo the pick first
+              li.addEventListener("mousedown", (e) => {
+                e.preventDefault();
+                pick(input, r);
+              });
+              return li;
+            }),
+            ...(ac.results.length ? [] : [item(ac.failed ? "Couldn't load matches. Try again." : "No matches.")]),
+            ...(ac.more ? [item("Keep typing to narrow these down.", "border-t border-dj-hairline")] : []),
+          );
+          // Clicking the list (e.g. its scrollbar) keeps focus in the box
+          list.onmousedown = (e) => e.preventDefault();
+          list.hidden = false;
+          input.setAttribute("aria-expanded", "true");
+          input.setAttribute("aria-activedescendant", ac.active >= 0 ? list.id + "-" + ac.active : "");
+          placeList();
+        };
+        const closeList = () => {
+          if (!ac.input) return;
+          const { list } = acParts(ac.input);
+          list.hidden = true;
+          ac.input.setAttribute("aria-expanded", "false");
+          ac.input.removeAttribute("aria-activedescendant");
+          ac.input = null;
+        };
+        const search = async (input) => {
+          const { box } = acParts(input);
+          if (!box.dataset.url) return;
+          const seq = ++ac.seq;
+          const url = new URL(box.dataset.url, window.location.origin);
+          // Showing the chosen record's name: list everything, not just records like it
+          const term = input.value === (input.dataset.label || "") ? "" : input.value.trim();
+          url.searchParams.set("term", term);
+          let data;
+          try {
+            const response = await fetch(url, { headers: { Accept: "application/json" } });
+            data = response.ok ? await response.json() : null;
+          } catch (e) {
+            data = null;
+          }
+          // A newer search, or the box was left meanwhile
+          if (seq !== ac.seq || document.activeElement !== input) return;
+          ac.input = input;
+          ac.failed = !data;
+          ac.results = data ? data.results : [];
+          ac.more = data ? data.more : false;
+          ac.active = -1;
+          renderList();
+        };
+        const setOpenLink = (input, id) => {
+          const open = input.closest("[data-autocomplete]").parentElement.querySelector("[data-open-link]");
+          if (!open) return;
+          open.hidden = !id;
+          if (id) open.href = open.getAttribute("data-open-link") + "/" + encodeURIComponent(id);
+        };
+        const pick = (input, record) => {
+          const { hidden } = acParts(input);
+          hidden.value = record.id;
+          input.value = record.label;
+          input.dataset.label = record.label;
+          setOpenLink(input, record.id);
+          hidden.dispatchEvent(new Event("change", { bubbles: true }));
+          closeList();
+        };
+        document.addEventListener("focusin", (e) => isAcInput(e.target) && search(e.target));
+        document.addEventListener("input", (e) => {
+          if (!isAcInput(e.target)) return;
+          // The shown matches are for the old text: arrows and Enter wait for the new ones
+          if (ac.input === e.target) {
+            ac.results = [];
+            ac.active = -1;
+          }
+          clearTimeout(ac.timer);
+          ac.timer = setTimeout(() => search(e.target), 200);
+        });
+        document.addEventListener("focusout", (e) => {
+          if (!isAcInput(e.target)) return;
+          const input = e.target;
+          const { hidden } = acParts(input);
+          ac.seq++; // drop a search still on its way
+          if (ac.input === input) closeList();
+          if (!input.value.trim()) {
+            if (hidden.value) {
+              hidden.value = "";
+              input.dataset.label = "";
+              setOpenLink(input, "");
+              hidden.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+            input.value = "";
+          } else {
+            input.value = input.dataset.label || "";
+          }
+        });
+        document.addEventListener("keydown", (e) => {
+          if (!isAcInput(e.target)) return;
+          // Enter picks, never submits the form, even before any matches arrive
+          if (e.key === "Enter") e.preventDefault();
+          if (ac.input !== e.target) return;
+          const n = ac.results.length;
+          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) {
+            e.preventDefault();
+            ac.active = (ac.active + (e.key === "ArrowDown" ? 1 : n - 1 + (ac.active < 0 ? 1 : 0))) % n;
+            renderList();
+            document.getElementById(acParts(e.target).list.id + "-" + ac.active)?.scrollIntoView({ block: "nearest" });
+          } else if (e.key === "Enter") {
+            if (ac.active >= 0) pick(e.target, ac.results[ac.active]);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.target.value = e.target.dataset.label || "";
+            closeList();
+          }
+        });
+        document.addEventListener("scroll", placeList, true);
+        window.addEventListener("resize", placeList);
+
+        // "+ Add" next to a linked record: open its add form in a popup; when saved, the popup
+        // sends back the new record, which is chosen in this search box
+        const popups = new Map();
+        document.addEventListener("click", function (e) {
+          const link = e.target.closest && e.target.closest("a[data-add-related]");
+          if (!link) return;
+          e.preventDefault();
+          const input = document.getElementById(link.getAttribute("data-add-related"));
+          const win = window.open(link.href, "sda_add_" + input.id, "width=900,height=720,resizable=yes,scrollbars=yes");
+          if (win) {
+            popups.set(win, input);
+            win.focus();
+          } else if (!link.nextElementSibling?.matches("[data-popup-blocked]")) {
+            // Popups blocked: stay on this form (leaving would lose its edits) and say why nothing opened
+            const note = document.createElement("span");
+            note.setAttribute("data-popup-blocked", "");
+            note.setAttribute("role", "status");
+            note.className = "text-[12px] text-dj-delete";
+            note.textContent = "Your browser blocked the popup. Allow popups for this site, then try again.";
+            link.after(note);
+          }
+        });
+        window.addEventListener("message", function (e) {
+          const input = popups.get(e.source);
+          if (e.origin !== window.location.origin || !input || !e.data || e.data.type !== "sda-added") return;
+          popups.delete(e.source);
+          pick(input, { id: String(e.data.id), label: String(e.data.label) });
+        });
 
         document.addEventListener(
           "click",

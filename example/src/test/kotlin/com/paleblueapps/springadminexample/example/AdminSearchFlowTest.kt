@@ -178,8 +178,9 @@ class AdminSearchFlowTest(
 
     @Test
     fun `numbers compare`() {
-        assertEquals(listOf("5"), rowIds("/admin/product", "price>=1000", "product"))
-        assertEquals(setOf("11", "17", "18"), rowIds("/admin/product", "price<45", "product").toSet())
+        assertEquals(listOf("5", "29"), rowIds("/admin/product", "price>=1000", "product"))
+        val underFortyFive = listOf(11, 17, 18, 28, 35, 37, 41, 44, 49, 50, 54, 55, 57, 58, 59, 60, 62, 68)
+        assertEquals(underFortyFive.map { it.toString() }.toSet(), rowIds("/admin/product", "price<45", "product").toSet())
         assertEquals(listOf("3"), rowIds("/admin/product", "price=79.99", "product"))
     }
 

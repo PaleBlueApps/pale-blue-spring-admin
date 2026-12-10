@@ -57,6 +57,84 @@ class AdminEditFlowTest(
     }
 
     @Test
+    fun `a linked record field offers to add a new one in a popup`() {
+        mockMvc.get("/admin/order/new").andExpect {
+            content { string(Matchers.containsString("href=\"/admin/address/new?_popup=1\"")) }
+            content { string(Matchers.containsString("data-add-related=\"field-shippingAddress\"")) }
+        }
+    }
+
+    @Test
+    fun `a linked record is a search box showing only the chosen record`() {
+        // Order 1 is Olivia Bennett's; other customers aren't loaded into the page
+        mockMvc.get("/admin/order/1").andExpect {
+            content { string(Matchers.containsString("<input type=\"hidden\" name=\"customer\" value=\"1\" data-autocomplete-value")) }
+            content { string(Matchers.containsString("value=\"Olivia Bennett\"")) }
+            content { string(Matchers.containsString("data-url=\"/admin/_autocomplete/customer\"")) }
+            content { string(Matchers.not(Matchers.containsString("Liam Carter"))) }
+        }
+    }
+
+    @Test
+    fun `the search box finds records by the list's search, twenty at a time`() {
+        mockMvc.get("/admin/_autocomplete/product") { param("term", "wireless") }.andExpect {
+            status { isOk() }
+            // Matched in the name, or like the headphones, in the description
+            jsonPath("$.results[*].label") { value(Matchers.hasItems("True Wireless Earbuds", "Wireless Mouse")) }
+            jsonPath("$.results[0].id") { exists() }
+            jsonPath("$.more") { value(false) }
+        }
+        mockMvc.get("/admin/_autocomplete/orderItem").andExpect {
+            jsonPath("$.results.length()") { value(20) }
+            jsonPath("$.more") { value(true) }
+        }
+        mockMvc.get("/admin/_autocomplete/nope").andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `the popup add form shows just the form and keeps the popup flag`() {
+        mockMvc.get("/admin/customer/new") { param("_popup", "1") }.andExpect {
+            status { isOk() }
+            content { string(Matchers.containsString("<input type=\"hidden\" name=\"_popup\" value=\"1\" />")) }
+            content { string(Matchers.containsString("onclick=\"window.close()\"")) }
+            content { string(Matchers.not(Matchers.containsString("id=\"theme-toggle\""))) }
+            content { string(Matchers.not(Matchers.containsString("<aside"))) }
+        }
+    }
+
+    @Test
+    fun `creating from a popup hands the new record back to the opener`() {
+        mockMvc
+            .post("/admin/customer") {
+                param("_popup", "1")
+                param("firstName", "Grace")
+                param("lastName", "Hopper")
+                param("email", "grace.popup@example.com")
+                param("loyaltyPoints", "0")
+            }.andExpect {
+                status { isOk() }
+                content { string(Matchers.containsString("type: \"sda-added\"")) }
+                content { string(Matchers.containsString("label: \"Grace Hopper\"")) }
+                content { string(Matchers.containsString("id: \"16\"")) }
+            }
+    }
+
+    @Test
+    fun `a popup create that fails returns to the popup form`() {
+        mockMvc
+            .post("/admin/customer") {
+                param("_popup", "1")
+                param("firstName", "Invalid")
+                param("lastName", "Customer")
+                param("email", "invalid.popup@example.com")
+                param("loyaltyPoints", "not-a-number")
+            }.andExpect {
+                status { is3xxRedirection() }
+                redirectedUrl("/admin/customer/new?_popup=1")
+            }
+    }
+
+    @Test
     fun `create persists new entity and redirects to detail page`() {
         mockMvc
             .post("/admin/customer") {
@@ -137,8 +215,8 @@ class AdminEditFlowTest(
         mockMvc
             .get("/admin/product/1")
             .andExpect {
-                content { string(Matchers.containsString("name=\"category\"")) }
-                content { string(Matchers.matchesRegex("(?s).*value=\"2\"\\s+selected=\"selected\"\\s+>Computers</option>.*")) }
+                content { string(Matchers.containsString("name=\"category\" value=\"2\" data-autocomplete-value")) }
+                content { string(Matchers.containsString("value=\"Computers\"")) }
             }
     }
 

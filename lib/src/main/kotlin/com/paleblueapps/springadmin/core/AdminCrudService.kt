@@ -130,17 +130,6 @@ class AdminCrudService(
         return query.resultList.mapNotNull { it?.toString() }
     }
 
-    fun listAll(entityKey: String): List<Any> {
-        val desc = findDescriptorOrThrow(entityKey)
-
-        @Suppress("UNCHECKED_CAST")
-        return entityManager
-            .createQuery(
-                "select x from ${desc.jpaName} x order by x.${desc.idAttribute} asc",
-                desc.javaType as Class<Any>,
-            ).resultList
-    }
-
     /** Entities of [relation.source] whose [relation.attribute] points at [parent], up to [limit] (0 = all). */
     fun listReferencing(
         relation: AdminInverseRelation,
@@ -213,6 +202,14 @@ class AdminCrudService(
             desc.javaType.kotlin.primaryConstructor
                 ?: throw IllegalStateException("${desc.displayName} must declare a primary constructor to support creation.")
 
+        // merge() would quietly overwrite a record that already has a typed-in id (or, from an inline, move it here)
+        if (!desc.idGenerated) {
+            values[desc.idAttribute]?.takeIf { it.isNotBlank() }?.let { id ->
+                if (runCatching { findById(entityKey, id) }.getOrNull() != null) {
+                    throw IllegalArgumentException("${desc.displayName} \"$id\" already exists.")
+                }
+            }
+        }
         val created = constructor.callBy(buildConstructorArgs(desc, constructor, values))
         val saved = entityManager.merge(created)
         entityManager.flush()
@@ -237,6 +234,44 @@ class AdminCrudService(
 
         val updated = constructor.callBy(args)
         return entityManager.merge(updated)
+    }
+
+    /**
+     * Creates ([id] null) or updates a record together with its inline rows, all or nothing:
+     * marked rows are deleted, rows with an id updated, new rows created, each linked to the record.
+     */
+    @Transactional
+    fun saveWithInlines(
+        entityKey: String,
+        id: String?,
+        values: Map<String, String>,
+        rows: List<AdminInlineRow>,
+    ): Any {
+        val saved = if (id == null) create(entityKey, values) else update(entityKey, id, values)
+        val parentId = getId(saved)?.toString() ?: throw IllegalStateException("Could not determine the saved record's id.")
+        // Deletes first, so a row can take a value (e.g. a product) another row just gave up
+        val ordered = rows.sortedBy { if (it.delete) 0 else 1 }
+        for (row in ordered) {
+            val relation = row.inline.relation
+            val child = relation.source
+            if (row.id != null) {
+                // Only this record's own rows; a tampered id can't reach into another record
+                val existing =
+                    findById(child.entityName, row.id)
+                        ?.takeIf { readFieldValue(it, relation.attribute)?.let(::getId)?.toString() == parentId }
+                        ?: throw IllegalArgumentException("${child.displayName} \"${row.id}\" is not part of this record.")
+                if (row.delete) {
+                    entityManager.remove(existing)
+                    entityManager.flush()
+                } else {
+                    update(child.entityName, row.id, row.values + (relation.attribute to parentId))
+                }
+            } else if (!row.delete) {
+                create(child.entityName, row.values + (relation.attribute to parentId))
+            }
+        }
+        entityManager.flush()
+        return saved
     }
 
     fun getId(entity: Any): Any? = entityManager.entityManagerFactory.persistenceUnitUtil.getIdentifier(entity)
@@ -968,4 +1003,12 @@ private data class AssocPredicate(
 private data class AssocSearch(
     val joinClause: String,
     val predicates: Set<AssocPredicate>,
+)
+
+/** One row of an inline table: an existing record ([id]) to update or [delete], or a new one. */
+data class AdminInlineRow(
+    val inline: AdminInlineRelation,
+    val id: String?,
+    val delete: Boolean,
+    val values: Map<String, String>,
 )

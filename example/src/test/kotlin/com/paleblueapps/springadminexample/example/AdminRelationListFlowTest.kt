@@ -33,6 +33,17 @@ class AdminRelationListFlowTest(
     }
 
     @Test
+    fun `an empty linked list has no View all link`() {
+        // Priya (7) has no orders; the link would lead nowhere
+        mockMvc
+            .get("/admin/customer/7")
+            .andExpect {
+                status { isOk() }
+                content { string(Matchers.not(Matchers.containsString("/admin/customer/7/rel/orders"))) }
+            }
+    }
+
+    @Test
     fun `detail page shows entities linking back without a mapped collection`() {
         mockMvc
             .get("/admin/customer/1")
