@@ -13,6 +13,14 @@ java {
     }
 }
 
+// Keep the library readable by apps on older Kotlin: a compiler reads metadata at most one version ahead
+kotlin {
+    compilerOptions {
+        languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2
+        apiVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2
+    }
+}
+
 springBoot {
     buildInfo()
 }
