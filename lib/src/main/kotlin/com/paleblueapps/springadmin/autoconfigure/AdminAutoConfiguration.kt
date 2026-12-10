@@ -5,6 +5,7 @@ import com.paleblueapps.springadmin.core.AdminEntityRegistry
 import com.paleblueapps.springadmin.web.AdminEntityController
 import com.paleblueapps.springadmin.web.AdminIndexController
 import jakarta.persistence.EntityManager
+import jakarta.persistence.EntityManagerFactory
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -12,6 +13,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.ComponentScan
+import org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 
 @AutoConfiguration
 @ConditionalOnWebApplication
@@ -27,6 +31,20 @@ import org.springframework.context.annotation.ComponentScan
 class AdminAutoConfiguration {
     @Bean
     fun adminEntityRegistry(entityManager: EntityManager): AdminEntityRegistry = AdminEntityRegistry(entityManager)
+
+    // Admin pages show linked records (names, related lists) that load lazily, so keep the
+    // database session open while they render, even when the app sets spring.jpa.open-in-view=false.
+    @Bean
+    fun adminOpenEntityManagerInView(
+        entityManagerFactory: EntityManagerFactory,
+        props: AdminProperties,
+    ): WebMvcConfigurer =
+        object : WebMvcConfigurer {
+            override fun addInterceptors(registry: InterceptorRegistry) {
+                val interceptor = OpenEntityManagerInViewInterceptor().apply { this.entityManagerFactory = entityManagerFactory }
+                registry.addWebRequestInterceptor(interceptor).addPathPatterns(props.basePath, props.basePath.trimEnd('/') + "/**")
+            }
+        }
 
     @Bean
     fun adminCrudService(
