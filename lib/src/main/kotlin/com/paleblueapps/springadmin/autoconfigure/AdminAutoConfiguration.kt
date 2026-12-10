@@ -36,7 +36,9 @@ class AdminAutoConfiguration(
 ) {
     init {
         // Secured by default: without Spring Security there's nothing to log in with
-        check(!props.security.enabled || ClassUtils.isPresent("org.springframework.security.web.SecurityFilterChain", null)) {
+        // HttpSecurity (spring-security-config) is what the admin's login is built with, not only the web filters
+        val security = "org.springframework.security.config.annotation.web.builders.HttpSecurity"
+        check(!props.security.enabled || ClassUtils.isPresent(security, null)) {
             "Spring Admin needs Spring Security to protect its pages: add spring-boot-starter-security, " +
                 "or set spring.data.admin.security.enabled=false to secure them yourself."
         }
