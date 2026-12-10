@@ -3,6 +3,8 @@ package com.paleblueapps.springadmin.core
 import com.paleblueapps.springadmin.core.AdminSearchQuery.Filter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class AdminSearchQueryTest {
     private val fields = listOf("id", "postalCode", "city")
@@ -69,6 +71,32 @@ class AdminSearchQueryTest {
         assertEquals(2, AdminSearchQuery.textRank("Berlin", contains))
         assertEquals(null, AdminSearchQuery.textRank("Milan", contains))
         assertEquals(2, AdminSearchQuery.textRank("Milan", fuzzy))
+    }
+
+    @Test
+    fun `parses comparison operators`() {
+        val parsed = AdminSearchQuery.parse("id>=2 id<5 id>1", fields)
+        assertEquals(listOf(Filter("id", "2", ">="), Filter("id", "5", "<"), Filter("id", "1", ">")), parsed.filters)
+    }
+
+    @Test
+    fun `a partial date is a range`() {
+        val day = java.time.LocalDate.parse("2026-02-03")
+        assertEquals(day to day.plusDays(1), AdminSearchQuery.dateRange("2026-02-03", java.time.LocalDate::class.java))
+        assertEquals(
+            java.time.LocalDateTime.parse("2026-02-01T00:00") to java.time.LocalDateTime.parse("2026-03-01T00:00"),
+            AdminSearchQuery.dateRange("2026-02", java.time.LocalDateTime::class.java),
+        )
+        assertEquals(null, AdminSearchQuery.dateRange("2026-02-03T10:00", java.time.LocalDate::class.java))
+        assertEquals(null, AdminSearchQuery.dateRange("soon", java.time.LocalDate::class.java))
+    }
+
+    @Test
+    fun `compares against a range or a point`() {
+        assertTrue(AdminSearchQuery.compare(5, "<=", 5, 5, point = true))
+        assertFalse(AdminSearchQuery.compare(5, "<=", 3, 5, point = false))
+        assertTrue(AdminSearchQuery.compare(5, ">", 3, 5, point = false))
+        assertTrue(AdminSearchQuery.compare(4, "=", 3, 5, point = false))
     }
 
     @Test

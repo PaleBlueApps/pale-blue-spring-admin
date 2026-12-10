@@ -487,7 +487,19 @@ class AdminCrudService(
                 } catch (_: Exception) {
                     null
                 }
+            val column = "x.${attr.name}"
             when {
+                filter.op !in allowedOps(attr) -> {
+                    conditions += "1 = 0"
+                }
+
+                // createdAt=2026-02 is the whole month
+                AdminSearchQuery.isDate(attr.javaType) -> {
+                    val range = AdminSearchQuery.dateRange(filter.value, attr.javaType)
+                    conditions +=
+                        if (range == null) "1 = 0" else rangeCondition(column, filter.op, range.first, range.second, false, param, params)
+                }
+
                 // A link given as text (product=noise) matches the label the list shows for it, like a text filter
                 value == null && isAssociation(attr) -> {
                     val ranked = linkedIdsByLabel(registry.getByJavaType(attr.javaType)!!, filter)
@@ -516,6 +528,7 @@ class AdminCrudService(
 
                 isAssociation(attr) -> {
                     val target = registry.getByJavaType(attr.javaType)!!
+                    params[param] = value
                     conditions += "x.${attr.name}.${target.idAttribute} = :$param"
                 }
 
@@ -546,11 +559,15 @@ class AdminCrudService(
                         "case when $column like :${param}s $LIKE_ESCAPE then 0 when $column like :${param}o $LIKE_ESCAPE then 1 else 2 end"
                 }
 
+                value is Number -> {
+                    conditions += rangeCondition(column, filter.op, value, value, true, param, params)
+                }
+
                 else -> {
-                    conditions += "x.${attr.name} = :$param"
+                    params[param] = value
+                    conditions += "$column = :$param"
                 }
             }
-            if (value != null && attr.javaType != String::class.java) params[param] = value
         }
 
         if (group.text.isNotBlank()) {
@@ -563,6 +580,45 @@ class AdminCrudService(
             if (orParts.isNotEmpty()) params[param] = "%" + likeEscape(group.text.lowercase()) + "%"
         }
         return conditions
+    }
+
+    /** The operators a filter on [attr] can use: comparisons for numbers and dates, ~ for text and links. */
+    fun allowedOps(attr: Attribute<*, *>): Set<String> =
+        when {
+            attr.javaType == String::class.java || isAssociation(attr) -> {
+                setOf("=", "~")
+            }
+
+            AdminSearchQuery.isDate(attr.javaType) || Number::class.java.isAssignableFrom(attr.javaType.kotlin.javaObjectType) -> {
+                setOf("=") + AdminSearchQuery.comparisons
+            }
+
+            else -> {
+                setOf("=")
+            }
+        }
+
+    // The database side of AdminSearchQuery.compare
+    private fun rangeCondition(
+        column: String,
+        op: String,
+        start: Any,
+        end: Any,
+        point: Boolean,
+        param: String,
+        params: MutableMap<String, Any>,
+    ): String {
+        // Bind only what the condition uses; an unused parameter is an error
+        val s = { ":${param}s".also { params["${param}s"] = start } }
+        val e = { ":${param}e".also { params["${param}e"] = end } }
+        val belowEnd = { "$column ${if (point) "<=" else "<"} ${e()}" }
+        return when (op) {
+            ">" -> "not (${belowEnd()})"
+            ">=" -> "$column >= ${s()}"
+            "<" -> "$column < ${s()}"
+            "<=" -> belowEnd()
+            else -> "($column >= ${s()} and ${belowEnd()})"
+        }
     }
 
     /** Whether [linked] matches a link [filter]: by id when its value reads as one, else by its label. */

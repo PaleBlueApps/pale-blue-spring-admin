@@ -1,9 +1,18 @@
 package com.paleblueapps.springadmin.core
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.ZoneId
+
 /**
  * A search box query split into `field=value` filters (e.g. `id=22 postalCode=94110`)
  * and the remaining free text. Text filters match values containing the text; `field~text`
- * matches values with all its letters in any order instead (`city~li` also finds Milan). Only names in [fields] count as filters (matched
+ * matches values with all its letters in any order instead (`city~li` also finds Milan).
+ * Numbers and dates also compare: `price>=100`, `createdAt<2026-02`; a partial date covers
+ * its whole year, month or day. Only names in [fields] count as filters (matched
  * case-insensitively); anything else, like `foo=bar`, stays part of the free text.
  * Values with spaces can be quoted: `city="San Francisco"`. Quoting the whole term,
  * `"city=san"`, searches for that literal text instead of filtering.
@@ -18,15 +27,95 @@ data class AdminSearchQuery(
     data class Filter(
         val field: String,
         val value: String,
-        // "=" or "~" (letters in any order)
+        // =, ~ (letters in any order), >, >=, < or <=
         val op: String = "=",
     ) {
         val fuzzy get() = op == "~"
     }
 
     companion object {
-        // A whole term that is a filter: field=value, field~value or field="value with spaces"
-        private val filterToken = Regex("""(\w+)([=~])("[^"]*"|[^\s"]*)""")
+        // A whole term that is a filter: field=value, field>=value or field="value with spaces"
+        private val filterToken = Regex("""(\w+)(>=|<=|=|~|>|<)("[^"]*"|[^\s"]*)""")
+
+        /** Operators that compare, for numbers and dates. */
+        val comparisons = setOf(">", ">=", "<", "<=")
+
+        /**
+         * The `[start, end)` a date filter value covers, as [type]: `2026` the whole year, `2026-02`
+         * the month, `2026-02-03` the day, `2026-02-03T10:00` the minute. Null if it isn't one.
+         */
+        fun dateRange(
+            raw: String,
+            type: Class<*>,
+        ): Pair<Comparable<*>, Comparable<*>>? {
+            val (start, end) =
+                runCatching {
+                    val text = raw.replace(' ', 'T')
+                    when (text.length) {
+                        4 -> {
+                            LocalDate.of(text.toInt(), 1, 1).atStartOfDay().let { it to it.plusYears(1) }
+                        }
+
+                        7 -> {
+                            YearMonth
+                                .parse(text)
+                                .atDay(1)
+                                .atStartOfDay()
+                                .let { it to it.plusMonths(1) }
+                        }
+
+                        10 -> {
+                            LocalDate.parse(text).atStartOfDay().let { it to it.plusDays(1) }
+                        }
+
+                        16 -> {
+                            LocalDateTime.parse(text).let { it to it.plusMinutes(1) }
+                        }
+
+                        19 -> {
+                            LocalDateTime.parse(text).let { it to it.plusSeconds(1) }
+                        }
+
+                        else -> {
+                            null
+                        }
+                    }
+                }.getOrNull() ?: return null
+            val zone = ZoneId.systemDefault()
+            return when (type) {
+                LocalDateTime::class.java -> start to end
+                LocalDate::class.java -> if (raw.length <= 10) start.toLocalDate() to end.toLocalDate() else null
+                OffsetDateTime::class.java -> start.atZone(zone).toOffsetDateTime() to end.atZone(zone).toOffsetDateTime()
+                Instant::class.java -> start.atZone(zone).toInstant() to end.atZone(zone).toInstant()
+                else -> null
+            }
+        }
+
+        /** Whether a filter's type can be one of [dateRange]'s. */
+        fun isDate(type: Class<*>) =
+            type == LocalDate::class.java || type == LocalDateTime::class.java ||
+                type == OffsetDateTime::class.java || type == Instant::class.java
+
+        /**
+         * Whether [value] passes [op] against the `[start, end)` a filter value covers; a single
+         * number is [point], `[start, start]`.
+         */
+        fun <T : Comparable<T>> compare(
+            value: T,
+            op: String,
+            start: T,
+            end: T,
+            point: Boolean,
+        ): Boolean {
+            val belowEnd = if (point) value <= end else value < end
+            return when (op) {
+                ">" -> !belowEnd
+                ">=" -> value >= start
+                "<" -> value < start
+                "<=" -> belowEnd
+                else -> value >= start && belowEnd
+            }
+        }
 
         // A word, keeping quoted parts together: city="San Francisco" is one term.
         // Possessive runs keep long terms from recursing once per character (StackOverflowError).

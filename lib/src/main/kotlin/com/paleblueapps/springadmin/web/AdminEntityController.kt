@@ -899,7 +899,9 @@ class AdminEntityController(
     ): Boolean {
         val filtersMatch =
             group.filters.all { filter ->
-                matchesFilter(readAttributeValue(elem, filter.field, desc), filter)
+                val attr = desc.detailAttributes.firstOrNull { it.name == filter.field }
+                (attr == null || filter.op in crud.allowedOps(attr)) &&
+                    matchesFilter(readAttributeValue(elem, filter.field, desc), filter)
             }
         val qlc = group.text.lowercase()
         val idText = crud.getId(elem)?.toString()?.lowercase()
@@ -929,7 +931,13 @@ class AdminEntityController(
             }
 
             is Number -> {
-                raw.toBigDecimalOrNull()?.let { BigDecimal(value.toString()).compareTo(it) == 0 } == true
+                raw.toBigDecimalOrNull()?.let { AdminSearchQuery.compare(BigDecimal(value.toString()), filter.op, it, it, true) } == true
+            }
+
+            is Comparable<*> if AdminSearchQuery.isDate(value.javaClass) -> {
+                @Suppress("UNCHECKED_CAST")
+                val range = AdminSearchQuery.dateRange(raw, value.javaClass) as Pair<Comparable<Any>, Comparable<Any>>?
+                range != null && AdminSearchQuery.compare(value as Comparable<Any>, filter.op, range.first, range.second, false)
             }
 
             is Boolean -> {

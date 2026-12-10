@@ -175,6 +175,28 @@ class AdminSearchFlowTest(
         assertEquals(listOf("1", "2", "3"), rowIds("/admin/order", "customer=Olivia", "order"))
     }
 
+    @Test
+    fun `numbers compare`() {
+        assertEquals(listOf("5"), rowIds("/admin/product", "price>=1000", "product"))
+        assertEquals(setOf("11", "17", "18"), rowIds("/admin/product", "price<45", "product").toSet())
+        assertEquals(listOf("3"), rowIds("/admin/product", "price=79.99", "product"))
+    }
+
+    @Test
+    fun `a partial date covers its whole month or day`() {
+        assertEquals(setOf("11", "17"), rowIds("/admin/order", "createdAt=2026-02", "order").toSet())
+        assertEquals(setOf("2", "3"), rowIds("/admin/order", "createdAt=2026-01-26", "order").toSet())
+        assertEquals(setOf("19"), rowIds("/admin/order", "createdAt>2026-03-24", "order").toSet())
+        assertEquals(setOf("10", "14", "15", "19"), rowIds("/admin/order", "createdAt>=2026-03-24", "order").toSet())
+        assertEquals(setOf("4", "21"), rowIds("/admin/order", "createdAt<=2026-01-03", "order").toSet())
+    }
+
+    @Test
+    fun `an operator a field can't use matches nothing`() {
+        assertEquals(emptyList(), rowIds("/admin/address", "city>m", "address"))
+        assertEquals(emptyList(), rowIds("/admin/order", "createdAt=soon", "order"))
+    }
+
     companion object {
         private val tempDirectory = Files.createTempDirectory("spring-admin-search-tests")
         private val databaseFile = tempDirectory.resolve("app.sqlite3")
