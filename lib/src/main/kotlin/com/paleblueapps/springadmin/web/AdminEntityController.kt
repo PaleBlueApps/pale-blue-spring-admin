@@ -26,6 +26,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 
 @Controller
 @RequestMapping(path = ["\${spring.data.admin.base-path:/admin}"])
@@ -620,8 +621,8 @@ class AdminEntityController(
         when (value) {
             null -> null
             is LocalDate -> value.toString()
-            is LocalDateTime -> value.toString().substringBeforeLast(":")
-            is OffsetDateTime -> value.toLocalDateTime().toString().substringBeforeLast(":")
+            is LocalDateTime -> value.format(dateTimeLocalFormatter)
+            is OffsetDateTime -> value.toLocalDateTime().format(dateTimeLocalFormatter)
             is Boolean -> value.toString()
             else -> if (isAssociation(attr)) null else value.toString()
         }
@@ -802,3 +803,6 @@ class AdminEntityController(
         )
     }
 }
+
+// Value format accepted by the HTML datetime-local input: always minute precision.
+private val dateTimeLocalFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")

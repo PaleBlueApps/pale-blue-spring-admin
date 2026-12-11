@@ -33,6 +33,16 @@ class AdminEditFlowTest(
     }
 
     @Test
+    fun `detail page renders a whole-minute datetime in full`() {
+        mockMvc
+            .get("/admin/boardEntry/2")
+            .andExpect {
+                status { isOk() }
+                content { string(Matchers.containsString("value=\"2026-01-26T08:15\"")) }
+            }
+    }
+
+    @Test
     fun `create page renders shared form with create action and hidden generated id`() {
         mockMvc
             .get("/admin/user/new")
