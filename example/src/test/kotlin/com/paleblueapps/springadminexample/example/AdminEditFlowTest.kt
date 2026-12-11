@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.nio.file.Files
+import kotlin.test.assertEquals
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -138,6 +139,70 @@ class AdminEditFlowTest(
                 flash { attribute("error", "user is required.") }
             }
     }
+
+    @Test
+    fun `save stores a ticked checkbox`() {
+        val form = mockMvc.get("/admin/board/1").andReturn().response.contentAsString
+
+        mockMvc
+            .post("/admin/board/1") {
+                param("id", "1")
+                param("name", "Promies")
+                param("archived", *submittedValues(form, "archived", chosen = "true").toTypedArray())
+                param("owner", *submittedValues(form, "owner", chosen = "").toTypedArray())
+            }.andExpect {
+                status { is3xxRedirection() }
+                flash { attribute("message", "The Board \"1\" was saved successfully.") }
+            }
+
+        mockMvc
+            .get("/admin/board/1")
+            .andExpect {
+                content { string(Matchers.containsString("checked=\"checked\"")) }
+            }
+    }
+
+    @Test
+    fun `save stores a chosen optional relation`() {
+        val form = mockMvc.get("/admin/board/1").andReturn().response.contentAsString
+
+        mockMvc
+            .post("/admin/board/1") {
+                param("id", "1")
+                param("name", "Promies")
+                param("archived", *submittedValues(form, "archived", chosen = null).toTypedArray())
+                param("owner", *submittedValues(form, "owner", chosen = "2").toTypedArray())
+            }.andExpect {
+                status { is3xxRedirection() }
+                flash { attribute("message", "The Board \"1\" was saved successfully.") }
+            }
+
+        val saved = mockMvc.get("/admin/board/1").andReturn().response.contentAsString
+        val selectedOption = Regex("""<option\s+value="([^"]*)"\s+selected="selected"\s*>""").find(saved)
+
+        assertEquals("2", selectedOption?.groupValues?.get(1))
+    }
+
+    /**
+     * The values a browser would submit for [field], in document order: every hidden fallback,
+     * plus [chosen] for the control the user interacted with (null when it submits nothing).
+     */
+    private fun submittedValues(
+        form: String,
+        field: String,
+        chosen: String?,
+    ): List<String> =
+        Regex("""<(input|select)\b[^>]*>""", RegexOption.DOT_MATCHES_ALL)
+            .findAll(form)
+            .map { it.value }
+            .filter { tag -> tag.contains("name=\"$field\"") }
+            .mapNotNull { tag ->
+                if (tag.contains("type=\"hidden\"")) {
+                    Regex("""value="([^"]*)"""").find(tag)?.groupValues?.get(1).orEmpty()
+                } else {
+                    chosen
+                }
+            }.toList()
 
     @Test
     fun `save rejects invalid values and shows error`() {

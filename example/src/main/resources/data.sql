@@ -22,7 +22,10 @@ CREATE TABLE IF NOT EXISTS roles (
 -- BOARDS
 CREATE TABLE IF NOT EXISTS boards (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
-     name TEXT NOT NULL
+     name TEXT NOT NULL,
+     archived INTEGER NOT NULL DEFAULT 0,
+     owner_id INTEGER,
+     FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE SET NULL
 );
 
 -- BOARD_ENTRIES (FK → boards)
@@ -83,8 +86,8 @@ INSERT INTO roles (id, name) VALUES
             (2, 'EDITOR'),
             (3, 'VIEWER');
 
-INSERT INTO boards (id, name) VALUES
-             (1, 'Promies');
+INSERT INTO boards (id, name, archived, owner_id) VALUES
+             (1, 'Promies', 0, NULL);
 
 INSERT INTO board_entries (id, label, board_id, created_at) VALUES
              (1, 'older', 1, '2026-01-25 19:50:13.947'),
