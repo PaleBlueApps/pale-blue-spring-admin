@@ -3,7 +3,7 @@ kotlin = "2.2.20"
 kotlinxCoroutines = "1.10.2"
 ktlint = "13.1.0"
 mavenPublish = "0.34.0"
-springBoot = "3.5.3"
+springBoot = "3.5.15"
 springDependencyManagement = "1.1.7"
 
 [libraries]
