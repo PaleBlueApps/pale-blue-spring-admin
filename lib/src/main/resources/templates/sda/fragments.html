@@ -369,8 +369,8 @@
           input.addEventListener("blur", (e) => list.contains(e.relatedTarget) || close());
           list.addEventListener("focusout", (e) => e.relatedTarget === input || list.contains(e.relatedTarget) || close());
           input.addEventListener("keydown", (e) => {
-            // Escape closes the hint too, even with no suggestions
-            if (e.key === "Escape" && !list.hidden) {
+            // Escape only closes the list, never clears what was typed (a search box's own Escape does)
+            if (e.key === "Escape") {
               e.preventDefault();
               close();
               return;
