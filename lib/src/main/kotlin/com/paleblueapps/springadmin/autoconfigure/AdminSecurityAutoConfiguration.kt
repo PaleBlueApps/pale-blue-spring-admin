@@ -1,5 +1,7 @@
 package com.paleblueapps.springadmin.autoconfigure
 
+import jakarta.servlet.DispatcherType
+import jakarta.servlet.RequestDispatcher
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
@@ -19,6 +21,9 @@ import org.springframework.security.web.context.DelegatingSecurityContextReposit
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher.pathPattern
+import org.springframework.security.web.util.matcher.OrRequestMatcher
+import org.springframework.security.web.util.matcher.RequestMatcher
 
 /**
  * Logs in to the admin with the user from `spring.data.admin.security`, on the admin's own login page.
@@ -60,10 +65,19 @@ class AdminSecurityAutoConfiguration {
                 .password(if (encoderIds.any { password.startsWith("{$it}") }) password else "{noop}$password")
                 .roles(security.role)
                 .build()
+        // The error page of an admin URL too, or a logged-in admin's 404 would ask for the app's login
+        val adminError =
+            RequestMatcher { request ->
+                val uri = (request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI) as? String)?.removePrefix(request.contextPath)
+                request.dispatcherType == DispatcherType.ERROR && uri != null && (uri == base || uri.startsWith("$base/"))
+            }
         http
-            .securityMatcher(base, "$base/**")
+            .securityMatcher(OrRequestMatcher(pathPattern(base), pathPattern("$base/**"), adminError))
             .authorizeHttpRequests {
                 it
+                    // The request that failed was already let in (or turned away) on its own
+                    .dispatcherTypeMatchers(DispatcherType.ERROR)
+                    .permitAll()
                     .requestMatchers("$base/login")
                     .permitAll()
                     .anyRequest()
