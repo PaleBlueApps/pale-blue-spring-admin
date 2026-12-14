@@ -3,6 +3,7 @@ package com.paleblueapps.springadmin.core
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Lob
 import jakarta.persistence.Query
+import jakarta.persistence.TypedQuery
 import jakarta.persistence.metamodel.Attribute
 import org.springframework.beans.BeanWrapperImpl
 import org.springframework.transaction.annotation.Transactional
@@ -11,6 +12,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
@@ -29,21 +31,30 @@ class AdminCrudService(
         sort: String? = null,
         dir: String? = null,
         q: String? = null,
+        scope: AdminListScope? = null,
     ): DataPage<Any> {
         val desc = findDescriptorOrThrow(entityKey)
 
         val safeSort = normalizeSort(desc, sort)
-        val search = buildSearchParts(desc, q)
+        val search = buildSearchParts(desc, q, scope)
 
         if (shouldSortInMemory(desc, safeSort)) {
-            val sorted = sortItems(fetchMatching(desc, search, q), safeSort, dir)
+            val sorted = sortItems(fetchMatching(desc, search), safeSort, dir)
             return paginate(sorted, page, size)
         }
 
-        val orderClause = buildOrderClause(safeSort, dir)
+        val byRank = safeSort.isNullOrBlank() && search.rank != null
+        val orderClause =
+            if (byRank) {
+                " order by ${search.rank}, x.${desc.idAttribute}"
+            } else {
+                // No sort and nothing to rank by: id order keeps pages stable
+                buildOrderClause(safeSort, dir).ifEmpty { " order by x.${desc.idAttribute}" }
+            }
+        // The page's ids first, then those rows (see fetchByIds)
         val queryString =
             buildString {
-                append("select x from ")
+                append("select x.${desc.idAttribute} from ")
                 append(desc.jpaName)
                 append(" x")
                 append(search.joinClause)
@@ -51,16 +62,12 @@ class AdminCrudService(
                 append(orderClause)
             }
 
-        @Suppress("UNCHECKED_CAST")
-        val query =
-            entityManager.createQuery(
-                queryString,
-                desc.javaType as Class<Any>,
-            )
+        val query = entityManager.createQuery(queryString, Any::class.java)
         query.applyPaging(page = page, size = size)
-        query.applySearchParam(q = q, whereClause = search.whereClause)
+        query.applySearch(search)
+        if (byRank) search.rankParams.forEach { (name, value) -> query.setParameter(name, value) }
 
-        val result = query.resultList
+        val result = fetchByIds(desc, query.resultList)
 
         val countJpql =
             buildString {
@@ -71,10 +78,25 @@ class AdminCrudService(
                 append(search.whereClause)
             }
         val countQuery = entityManager.createQuery(countJpql, java.lang.Long::class.java)
-        countQuery.applySearchParam(q, search.whereClause)
+        countQuery.applySearch(search)
 
         val count = countQuery.singleResult.toLong()
         return DataPage(content = result, page = page, size = size, totalElements = count)
+    }
+
+    /** The records with these ids that exist, in that order, loaded a chunk at a time rather than one query each. */
+    fun findAllByIds(
+        entityKey: String,
+        idValues: List<String>,
+    ): List<Any> {
+        val desc = findDescriptorOrThrow(entityKey)
+        val ids =
+            idValues
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+                .mapNotNull { runCatching { convertId(it, desc.idType) }.getOrNull() }
+        return fetchByIds(desc, ids)
     }
 
     fun findById(
@@ -91,20 +113,22 @@ class AdminCrudService(
         sort: String? = null,
         dir: String? = null,
         q: String? = null,
+        scope: AdminListScope? = null,
     ): List<String> {
         val desc = findDescriptorOrThrow(entityKey)
         val safeSort = normalizeSort(desc, sort)
-        val search = buildSearchParts(desc, q)
+        val search = buildSearchParts(desc, q, scope)
 
         if (shouldSortInMemory(desc, safeSort)) {
-            return sortItems(fetchMatching(desc, search, q), safeSort, dir)
+            return sortItems(fetchMatching(desc, search), safeSort, dir)
                 .mapNotNull { getId(it)?.toString() }
         }
 
         val orderClause = buildOrderClause(safeSort, dir)
         val queryString =
             buildString {
-                append("select distinct x.")
+                // No distinct: the search only joins to-one links, and Postgres refuses distinct with an order by another column
+                append("select x.")
                 append(desc.idAttribute)
                 append(" from ")
                 append(desc.jpaName)
@@ -115,20 +139,60 @@ class AdminCrudService(
             }
 
         val query = entityManager.createQuery(queryString)
-        query.applySearchParam(q = q, whereClause = search.whereClause)
+        query.applySearch(search)
         return query.resultList.mapNotNull { it?.toString() }
     }
 
-    fun listAll(entityKey: String): List<Any> {
-        val desc = findDescriptorOrThrow(entityKey)
+    /** Entities of [relation.source] whose [relation.attribute] points at [parent], up to [limit] (0 = all). */
+    fun listReferencing(
+        relation: AdminInverseRelation,
+        parent: Any,
+        limit: Int = 0,
+    ): List<Any> {
+        val desc = relation.source
 
-        @Suppress("UNCHECKED_CAST")
-        return entityManager
-            .createQuery(
-                "select x from ${desc.jpaName} x order by x.${desc.idAttribute} asc",
-                desc.javaType as Class<Any>,
-            ).resultList
+        val query =
+            entityManager
+                .createQuery(
+                    "select x.${desc.idAttribute} from ${desc.jpaName} x where x.${relation.attribute} = :parent order by x.${desc.idAttribute} asc",
+                    Any::class.java,
+                ).setParameter("parent", parent)
+        if (limit > 0) query.maxResults = limit
+        return fetchByIds(desc, query.resultList)
     }
+
+    // Rows by id, in that order, with their linked records joined in: one query, not one per row. Pages pick
+    // their ids first, so the join only touches the rows shown (a linked table's @Formula columns can be costly).
+    private fun fetchByIds(
+        desc: AdminEntityDescriptor,
+        ids: List<Any>,
+    ): List<Any> {
+        // In chunks: databases cap how many values one query can take
+        @Suppress("UNCHECKED_CAST")
+        val rows =
+            ids
+                .chunked(500)
+                .flatMap { chunk ->
+                    entityManager
+                        .createQuery("select x from ${desc.jpaName} x where x.${desc.idAttribute} in :ids", desc.javaType as Class<Any>)
+                        .setParameter("ids", chunk)
+                        .withLinkedRecords(desc)
+                        .resultList
+                }.associateBy { getId(it) }
+        return ids.mapNotNull { rows[it] }
+    }
+
+    fun countReferencing(
+        relation: AdminInverseRelation,
+        parent: Any,
+    ): Long =
+        entityManager
+            .createQuery(
+                "select count(x) from ${relation.source.jpaName} x where x.${relation.attribute} = :parent",
+                java.lang.Long::class.java,
+            ).setParameter("parent", parent)
+            .singleResult
+            .toLong()
 
     @Transactional
     fun deleteById(
@@ -141,15 +205,10 @@ class AdminCrudService(
         entityKey: String,
         idValues: List<String>,
     ): Int {
-        val uniqueIds = idValues.map(String::trim).filter(String::isNotEmpty).distinct()
-        var deletedCount = 0
-
-        uniqueIds.forEach { idValue ->
-            val entity = findById(entityKey, idValue) ?: return@forEach
-            val managed = if (entityManager.contains(entity)) entity else entityManager.merge(entity)
-            entityManager.remove(managed)
-            deletedCount++
-        }
+        // Removed one by one so cascades and entity listeners still run; loaded in chunks
+        val found = findAllByIds(entityKey, idValues)
+        found.forEach(entityManager::remove)
+        val deletedCount = found.size
 
         if (deletedCount > 0) {
             entityManager.flush()
@@ -171,6 +230,14 @@ class AdminCrudService(
             desc.javaType.kotlin.primaryConstructor
                 ?: throw IllegalStateException("${desc.displayName} must declare a primary constructor to support creation.")
 
+        // merge() would quietly overwrite a record that already has a typed-in id (or, from an inline, move it here)
+        if (!desc.idGenerated) {
+            values[desc.idAttribute]?.takeIf { it.isNotBlank() }?.let { id ->
+                if (runCatching { findById(entityKey, id) }.getOrNull() != null) {
+                    throw IllegalArgumentException("${desc.displayName} \"$id\" already exists.")
+                }
+            }
+        }
         val created = constructor.callBy(buildConstructorArgs(desc, constructor, values))
         val saved = entityManager.merge(created)
         entityManager.flush()
@@ -184,8 +251,9 @@ class AdminCrudService(
         values: Map<String, String>,
     ): Any {
         val desc = findDescriptorOrThrow(entityKey)
-        val existing = findById(entityKey, idValue)
-            ?: throw IllegalArgumentException("${desc.displayName} \"$idValue\" does not exist.")
+        val existing =
+            findById(entityKey, idValue)
+                ?: throw IllegalArgumentException("${desc.displayName} \"$idValue\" does not exist.")
         val constructor =
             desc.javaType.kotlin.primaryConstructor
                 ?: throw IllegalStateException("${desc.displayName} must declare a primary constructor to support editing.")
@@ -196,6 +264,44 @@ class AdminCrudService(
         return entityManager.merge(updated)
     }
 
+    /**
+     * Creates ([id] null) or updates a record together with its inline rows, all or nothing:
+     * marked rows are deleted, rows with an id updated, new rows created, each linked to the record.
+     */
+    @Transactional
+    fun saveWithInlines(
+        entityKey: String,
+        id: String?,
+        values: Map<String, String>,
+        rows: List<AdminInlineRow>,
+    ): Any {
+        val saved = if (id == null) create(entityKey, values) else update(entityKey, id, values)
+        val parentId = getId(saved)?.toString() ?: throw IllegalStateException("Could not determine the saved record's id.")
+        // Deletes first, so a row can take a value (e.g. a product) another row just gave up
+        val ordered = rows.sortedBy { if (it.delete) 0 else 1 }
+        for (row in ordered) {
+            val relation = row.inline.relation
+            val child = relation.source
+            if (row.id != null) {
+                // Only this record's own rows; a tampered id can't reach into another record
+                val existing =
+                    findById(child.entityName, row.id)
+                        ?.takeIf { readFieldValue(it, relation.attribute)?.let(::getId)?.toString() == parentId }
+                        ?: throw IllegalArgumentException("${child.displayName} \"${row.id}\" is not part of this record.")
+                if (row.delete) {
+                    entityManager.remove(existing)
+                    entityManager.flush()
+                } else {
+                    update(child.entityName, row.id, row.values + (relation.attribute to parentId))
+                }
+            } else if (!row.delete) {
+                create(child.entityName, row.values + (relation.attribute to parentId))
+            }
+        }
+        entityManager.flush()
+        return saved
+    }
+
     fun getId(entity: Any): Any? = entityManager.entityManagerFactory.persistenceUnitUtil.getIdentifier(entity)
 
     private fun findDescriptorOrThrow(entityKey: String): AdminEntityDescriptor =
@@ -204,7 +310,6 @@ class AdminCrudService(
     private fun fetchMatching(
         desc: AdminEntityDescriptor,
         search: SearchParts,
-        q: String?,
     ): List<Any> {
         val queryString =
             buildString {
@@ -221,8 +326,8 @@ class AdminCrudService(
                 queryString,
                 desc.javaType as Class<Any>,
             )
-        query.applySearchParam(q = q, whereClause = search.whereClause)
-        return query.resultList
+        query.applySearch(search)
+        return query.withLinkedRecords(desc).resultList
     }
 
     private fun shouldSortInMemory(
@@ -240,15 +345,18 @@ class AdminCrudService(
         dir: String?,
     ): List<Any> {
         if (sort.isNullOrBlank()) return items
-        val comparator = Comparator<Any> { left, right ->
-            compareNullableValues(
-                readFieldValue(left, sort),
-                readFieldValue(right, sort)
-            )
+        val comparator =
+            Comparator<Any> { left, right ->
+                compareNullableValues(
+                    readFieldValue(left, sort),
+                    readFieldValue(right, sort),
+                )
+            }
+        return if (dir.equals("desc", ignoreCase = true)) {
+            items.sortedWith(comparator.reversed())
+        } else {
+            items.sortedWith(comparator)
         }
-        return if (dir.equals("desc", ignoreCase = true)) items.sortedWith(comparator.reversed()) else items.sortedWith(
-            comparator
-        )
     }
 
     private fun paginate(
@@ -261,7 +369,8 @@ class AdminCrudService(
         }
 
         val total = items.size
-        val from = (page.coerceAtLeast(0) * size).coerceAtMost(total)
+        // Long math so a huge ?page= can't overflow into a negative offset
+        val from = (page.coerceAtLeast(0).toLong() * size).coerceAtMost(total.toLong()).toInt()
         val to = (from + size).coerceAtMost(total)
         return DataPage(content = items.subList(from, to), page = page, size = size, totalElements = total.toLong())
     }
@@ -296,13 +405,24 @@ class AdminCrudService(
             val name = parameter.name ?: return@forEach
             val attribute = attributesByName[name]
             val currentValue = existing?.let { readFieldValue(it, name) }
+            val usesConstructorDefault =
+                existing == null && name != desc.idAttribute && shouldUseConstructorDefault(parameter, values[name])
 
             when {
-                existing != null && name == desc.idAttribute -> args[parameter] = currentValue
-                existing == null && name == desc.idAttribute && desc.idGenerated -> Unit
+                existing != null && name == desc.idAttribute -> {
+                    args[parameter] = currentValue
+                }
+
+                existing == null && name == desc.idAttribute && desc.idGenerated -> {
+                    Unit
+                }
+
                 attribute == null -> {
                     when {
-                        existing != null -> args[parameter] = currentValue
+                        existing != null -> {
+                            args[parameter] = currentValue
+                        }
+
                         !parameter.isOptional && !parameter.type.isMarkedNullable -> {
                             throw IllegalStateException(
                                 "${desc.displayName} cannot be created because $name is not exposed in the admin form.",
@@ -311,18 +431,18 @@ class AdminCrudService(
                     }
                 }
 
-                existing == null && name != desc.idAttribute && shouldUseConstructorDefault(
-                    parameter,
-                    values[name]
-                ) -> Unit
+                usesConstructorDefault -> {
+                    Unit
+                }
 
                 isAssociation(attribute) -> {
-                    val resolved = resolveAssociationValue(
-                        attribute,
-                        values[name],
-                        parameter.isOptional,
-                        parameter.type.isMarkedNullable
-                    )
+                    val resolved =
+                        resolveAssociationValue(
+                            attribute,
+                            values[name],
+                            parameter.isOptional,
+                            parameter.type.isMarkedNullable,
+                        )
                     if (existing != null || resolved != null || !parameter.isOptional) {
                         args[parameter] = resolved
                     }
@@ -362,24 +482,441 @@ class AdminCrudService(
         return " order by x.$sort $direction"
     }
 
+    // Names usable as `field=value` in the search box: plain columns and to-one links (matched by id)
+    fun filterableFields(desc: AdminEntityDescriptor): List<String> =
+        desc.detailAttributes
+            .filter { it.persistentAttributeType == Attribute.PersistentAttributeType.BASIC || isAssociation(it) }
+            .map { it.name }
+
     private fun buildSearchParts(
         desc: AdminEntityDescriptor,
         q: String?,
+        scope: AdminListScope? = null,
     ): SearchParts {
-        if (q.isNullOrBlank()) return SearchParts()
-
-        val rootFields = rootSearchableFields(desc)
+        val groups = AdminSearchQuery.parseGroups(q, filterableFields(desc))
+        val params = mutableMapOf<String, Any>()
+        val scopeCondition =
+            scope?.let {
+                params["scopeParent"] = it.parent
+                "x.${it.attribute} = :scopeParent"
+            }
+        if (groups.isEmpty()) return SearchParts(whereClause = scopeCondition?.let { " where $it" } ?: "", params = params)
+        val rankParams = mutableMapOf<String, Any>()
         val assoc = buildAssocSearch(desc)
+        // Each OR group's terms must all match: (a and b) or (c)
+        val conditionsAndRanks =
+            groups.mapIndexed { g, group ->
+                val ranks = mutableListOf<String>()
+                val conditions = groupConditions(desc, group, "g$g", assoc, params, ranks, rankParams)
+                "(" + conditions.joinToString(" and ") + ")" to ranks
+            }
+        val matches = conditionsAndRanks.joinToString(" or ", prefix = "(", postfix = ")") { it.first }
+        val where = " where " + listOfNotNull(scopeCondition, matches).joinToString(" and ")
+        val joinClause = if (groups.any { it.text.isNotBlank() }) assoc.joinClause else ""
+        return SearchParts(joinClause, where, params, bestGroupRank(conditionsAndRanks), rankParams)
+    }
 
-        val orParts = mutableListOf<String>()
-        if (rootFields.isNotEmpty()) {
-            orParts += rootFields.map { "lower(x.$it) like :q" }
+    // A row's rank is its best matching OR group's: city=li OR city=milan puts Milan (exact) first
+    private fun bestGroupRank(groups: List<Pair<String, List<String>>>): String? {
+        if (groups.all { it.second.isEmpty() }) return null
+        if (groups.size == 1) return groups[0].second.joinToString(" + ")
+        val ranks =
+            groups.map { (condition, ranks) ->
+                "(case when $condition then ${ranks.joinToString(" + ").ifEmpty { "0" }} else 99 end)"
+            }
+        // min() over the groups, as a case since JPQL has no least(): the first rank not above any later one
+        val cases =
+            ranks.dropLast(1).mapIndexed { i, r ->
+                "when " + ranks.drop(i + 1).joinToString(" and ") { "$r <= $it" } + " then $r"
+            }
+        return "case ${cases.joinToString(" ")} else ${ranks.last()} end"
+    }
+
+    private fun groupConditions(
+        desc: AdminEntityDescriptor,
+        group: AdminSearchQuery,
+        prefix: String,
+        assoc: AssocSearch,
+        params: MutableMap<String, Any>,
+        ranks: MutableList<String>,
+        rankParams: MutableMap<String, Any>,
+    ): List<String> {
+        val conditions = mutableListOf<String>()
+        group.filters.forEachIndexed { index, filter ->
+            val attr = desc.detailAttributes.first { it.name == filter.field }
+            val param = "${prefix}f$index"
+            val value =
+                try {
+                    filterValue(attr, filter.value)
+                } catch (_: Exception) {
+                    null
+                }
+            val column = "x.${attr.name}"
+            if (filter.op !in allowedOps(attr)) {
+                conditions += "1 = 0"
+                return@forEachIndexed
+            }
+            // phone=null: no value (or empty text); phone!=null: has one
+            if (filter.isNull) {
+                val empty = if (attr.javaType == String::class.java) " or $column = ''" else ""
+                conditions += if (filter.op == "!=") "not ($column is null$empty)" else "($column is null$empty)"
+                return@forEachIndexed
+            }
+            // status!=shipped: whatever the same filter with = doesn't match, including rows with no value
+            val negate = filter.op == "!="
+            val f = if (negate) filter.copy(op = "=") else filter
+            val matched = mutableListOf<String>()
+            val filterRanks = if (negate) mutableListOf() else ranks
+            val filterRankParams = if (negate) mutableMapOf() else rankParams
+            when {
+                // createdAt=2026-02 is the whole month
+                AdminSearchQuery.isDate(attr.javaType) -> {
+                    val range = AdminSearchQuery.dateRange(f.value, attr.javaType)
+                    matched +=
+                        if (range == null) "1 = 0" else rangeCondition(column, f.op, range.first, range.second, false, param, params)
+                }
+
+                // A link given as text (product=noise) matches the label the list shows for it, like a text filter
+                value == null && isAssociation(attr) -> {
+                    val target = registry.getByJavaType(attr.javaType)!!
+                    val column = "x.${attr.name}.${target.idAttribute}"
+                    var words = labelWords(f)
+                    var (where, whereParams) = labelPrefilter(target, words, "${param}l")
+                    var ranked = linkedIdsByLabel(target, f, where, whereParams)
+                    // Words the label adds itself ("Promotion - 388 (Summer sale)") are in no column: narrow by the others
+                    if (ranked?.isEmpty() == true && !f.fuzzy) {
+                        val stored = words.filter { word -> hasLabelWord(target, word) }
+                        if (stored.isNotEmpty() && stored.size < words.size) {
+                            words = stored
+                            labelPrefilter(target, words, "${param}l").let { (w, p) ->
+                                where = w
+                                whereParams = p
+                            }
+                            ranked = linkedIdsByLabel(target, f, where, whereParams)
+                        }
+                    }
+                    if (ranked == null) {
+                        // Too many to rank by label: the database's narrowing decides, unranked
+                        params.putAll(whereParams)
+                        matched += "$column in (select t.${target.idAttribute} from ${target.jpaName} t where $where)"
+                    } else if (ranked.isEmpty()) {
+                        matched += "1 = 0"
+                    } else {
+                        params[param] = ranked.keys.toList()
+                        matched += "$column in :$param"
+                        // Only the better ranks need their ids bound; the worst is the else
+                        val byRank = ranked.entries.groupBy({ it.value }, { it.key }).toSortedMap()
+                        val cases =
+                            byRank.entries.toList().dropLast(1).map { (rank, ids) ->
+                                filterRankParams["${param}r$rank"] = ids
+                                "when $column in :${param}r$rank then $rank"
+                            }
+                        // One rank for every match orders nothing, and a bare `order by 0` is read as a column position
+                        if (cases.isNotEmpty()) filterRanks += "case ${cases.joinToString(" ")} else ${byRank.lastKey()} end"
+                    }
+                }
+
+                // A value that can't be read as this field's type (e.g. id=abc) can't match anything
+                value == null -> {
+                    matched += "1 = 0"
+                }
+
+                isAssociation(attr) -> {
+                    val target = registry.getByJavaType(attr.javaType)!!
+                    params[param] = value
+                    matched += "x.${attr.name}.${target.idAttribute} = :$param"
+                }
+
+                // city=li: contains "li", exact matches first, then ones starting with it
+                attr.javaType == String::class.java && !f.fuzzy -> {
+                    val text = value as String
+                    val column = "lower(x.${attr.name})"
+                    params[param] = "%${likeEscape(text)}%"
+                    matched += "$column like :$param $LIKE_ESCAPE"
+                    filterRankParams["${param}e"] = text
+                    filterRankParams["${param}p"] = "${likeEscape(text)}%"
+                    filterRanks += "case when $column = :${param}e then 0 when $column like :${param}p $LIKE_ESCAPE then 1 else 2 end"
+                }
+
+                // city~li: has all its letters, in any order, so Milan matches too.
+                // Closer matches rank first: contains "li", then l…i in order, then any order.
+                attr.javaType == String::class.java -> {
+                    val text = value as String
+                    val column = "lower(x.${attr.name})"
+                    matched +=
+                        // One condition per distinct letter; the parser keeps the total within SQLite's limit
+                        text.toSet().mapIndexed { i, c ->
+                            params["${param}c$i"] = "%${likeEscape(c.toString())}%"
+                            "$column like :${param}c$i $LIKE_ESCAPE"
+                        }
+                    filterRankParams["${param}s"] = "%${likeEscape(text)}%"
+                    filterRankParams["${param}o"] = text.map { likeEscape(it.toString()) }.joinToString("%", "%", "%")
+                    filterRanks +=
+                        "case when $column like :${param}s $LIKE_ESCAPE then 0 when $column like :${param}o $LIKE_ESCAPE then 1 else 2 end"
+                }
+
+                value is Number -> {
+                    matched += rangeCondition(column, f.op, value, value, true, param, params)
+                }
+
+                else -> {
+                    params[param] = value
+                    matched += "$column = :$param"
+                }
+            }
+            val condition = matched.joinToString(" and ")
+            conditions += if (negate) "($column is null or not ($condition))" else condition
         }
-        if (assoc.joinClause.isNotBlank() && assoc.predicates.isNotEmpty()) {
-            orParts += assoc.predicates.map { "lower(${it.alias}.${it.field}) like :q" }
+
+        // Every word must be in some field, not all in the same one; a number also finds that id
+        group.words.forEachIndexed { w, word ->
+            val param = "${prefix}q$w"
+            val id = runCatching { convertId(word, desc.idType) }.getOrNull()?.takeIf { it is Number }
+            val orParts =
+                rootSearchableFields(desc).map { "lower(x.$it) like :$param $LIKE_ESCAPE" } +
+                    assoc.predicates.map { "lower(${it.alias}.${it.field}) like :$param $LIKE_ESCAPE" }
+            if (orParts.isNotEmpty()) params[param] = "%" + likeEscape(word.lowercase()) + "%"
+            if (id != null) params["${param}id"] = id
+            val parts = orParts + listOfNotNull(id?.let { "x.${desc.idAttribute} = :${param}id" })
+            // Nothing searchable means free text can't match
+            conditions += if (parts.isEmpty()) "1 = 0" else "(" + parts.joinToString(" or ") + ")"
         }
-        val where = if (orParts.isNotEmpty()) " where (" + orParts.joinToString(" or ") + ")" else ""
-        return SearchParts(joinClause = assoc.joinClause, whereClause = where)
+        return conditions
+    }
+
+    /** What in a search box query can't work as typed, as messages for the person searching. */
+    fun searchProblems(
+        desc: AdminEntityDescriptor,
+        q: String?,
+        fields: Collection<String>,
+    ): List<String> {
+        val problems =
+            AdminSearchQuery.unknownFields(q, fields).map { name ->
+                // "cust" -> customer: the typed letters, in order
+                val close = fields.firstOrNull { (AdminSearchQuery.fuzzyRank(it, name) ?: 2) <= 1 }
+                "There's no field \"$name\", so it was searched as text." + (close?.let { " Did you mean $it?" } ?: "")
+            }
+        val filters = AdminSearchQuery.parseGroups(q, fields).flatMap { it.filters }
+        val tooMany =
+            listOfNotNull(
+                "The search is too long, so only its first terms were searched.".takeIf { AdminSearchQuery.tooManyTerms(q) },
+            )
+        return problems + tooMany +
+            filters
+                .mapNotNull { filter ->
+                    val attr = desc.detailAttributes.firstOrNull { it.name == filter.field } ?: return@mapNotNull null
+                    val ops = allowedOps(attr)
+                    when {
+                        filter.op !in ops -> {
+                            "${filter.field} can't use ${filter.op}; it takes ${ops.joinToString(" ")}."
+                        }
+
+                        filter.isNull || isAssociation(attr) || attr.javaType == String::class.java -> {
+                            null
+                        }
+
+                        AdminSearchQuery.isDate(attr.javaType) -> {
+                            if (AdminSearchQuery.dateRange(filter.value, attr.javaType) != null) {
+                                null
+                            } else {
+                                "\"${filter.value}\" isn't a date for ${filter.field}. Try 2026-02-03, 2026-02 or 2026."
+                            }
+                        }
+
+                        runCatching { filterValue(attr, filter.value) }.getOrNull() != null -> {
+                            null
+                        }
+
+                        else -> {
+                            "\"${filter.value}\" isn't a valid ${filter.field}." +
+                                (searchValues(attr)?.let { " Try ${it.joinToString(", ")}." } ?: "")
+                        }
+                    }
+                }.distinct()
+    }
+
+    /** The values a filter on [attr] can take, when there are few: enum names, or yes/no. */
+    fun searchValues(attr: Attribute<*, *>): List<String>? =
+        when {
+            attr.javaType.isEnum -> attr.javaType.enumConstants.map { (it as Enum<*>).name.lowercase() }
+            attr.javaType == Boolean::class.javaObjectType || attr.javaType == Boolean::class.javaPrimitiveType -> listOf("yes", "no")
+            else -> null
+        }
+
+    /** [searchValues] for each of [fields] that has them, for the search box's suggestions. */
+    fun searchValues(
+        desc: AdminEntityDescriptor,
+        fields: Collection<String>,
+    ): Map<String, List<String>> =
+        fields
+            .mapNotNull { name ->
+                desc.detailAttributes
+                    .firstOrNull { it.name == name }
+                    ?.let(::searchValues)
+                    ?.let { name to it }
+            }.toMap()
+
+    /** The operators a filter on [attr] can use: comparisons for numbers and dates, ~ for text and links. */
+    fun allowedOps(attr: Attribute<*, *>): Set<String> =
+        when {
+            attr.javaType == String::class.java || isAssociation(attr) -> {
+                setOf("=", "!=", "~")
+            }
+
+            AdminSearchQuery.isDate(attr.javaType) || Number::class.java.isAssignableFrom(attr.javaType.kotlin.javaObjectType) -> {
+                setOf("=", "!=") + AdminSearchQuery.comparisons
+            }
+
+            else -> {
+                setOf("=", "!=")
+            }
+        }
+
+    // The database side of AdminSearchQuery.compare
+    private fun rangeCondition(
+        column: String,
+        op: String,
+        start: Any,
+        end: Any,
+        point: Boolean,
+        param: String,
+        params: MutableMap<String, Any>,
+    ): String {
+        // Bind only what the condition uses; an unused parameter is an error
+        val s = { ":${param}s".also { params["${param}s"] = start } }
+        val e = { ":${param}e".also { params["${param}e"] = end } }
+        val belowEnd = { "$column ${if (point) "<=" else "<"} ${e()}" }
+        return when (op) {
+            ">" -> "not (${belowEnd()})"
+            ">=" -> "$column >= ${s()}"
+            "<" -> "$column < ${s()}"
+            "<=" -> belowEnd()
+            else -> "($column >= ${s()} and ${belowEnd()})"
+        }
+    }
+
+    /** Whether [linked] matches a link [filter]: by id when its value reads as one, else by its label. */
+    fun linkMatches(
+        linked: Any,
+        filter: AdminSearchQuery.Filter,
+    ): Boolean {
+        val target = registry.getByJavaType(linked.javaClass) ?: return false
+        val id = runCatching { convertId(filter.value, target.idType) }.getOrNull()
+        return if (id != null) getId(linked) == id else AdminSearchQuery.textRank(linked.toString(), filter) != null
+    }
+
+    // Labels come from toString(), which the database can't evaluate: it narrows the linked rows down
+    // (see labelPrefilter), and those are ranked by label here. Null when there are too many to rank.
+    private fun linkedIdsByLabel(
+        target: AdminEntityDescriptor,
+        filter: AdminSearchQuery.Filter,
+        where: String,
+        whereParams: Map<String, Any>,
+    ): Map<Any, Int>? {
+        val query =
+            entityManager
+                .createQuery("select t from ${target.jpaName} t where $where", target.javaType)
+                .withLinkedRecords(target)
+        whereParams.forEach { (name, value) -> query.setParameter(name, value) }
+        val candidates = query.setMaxResults(MAX_LABEL_CANDIDATES + 1).resultList
+        if (candidates.size > MAX_LABEL_CANDIDATES) return null
+        return candidates
+            .mapNotNull { row ->
+                val rank = AdminSearchQuery.textRank(row.toString(), filter) ?: return@mapNotNull null
+                getId(row)?.let { it to rank }
+            }.toMap()
+    }
+
+    // A label is usually made of the record's text and number fields, id and linked records' names ("2 × Headphones"),
+    // so every word searched for (or, for ~, every letter) must be in one of them. Looser than the label match, never
+    // stricter, for labels built that way.
+    private fun labelPrefilter(
+        target: AdminEntityDescriptor,
+        parts: List<String>,
+        param: String,
+    ): Pair<String, Map<String, Any>> {
+        val links =
+            target.detailAttributes.filter(::isAssociation).mapNotNull { attr ->
+                registry.getByJavaType(attr.javaType)?.let { attr.name to it }
+            }
+        val params = mutableMapOf<String, Any>()
+        val where =
+            parts
+                .mapIndexed { i, part ->
+                    val p = ":$param$i"
+                    params["$param$i"] = "%${likeEscape(part)}%"
+                    val own = labelColumns(target, "t").map { "$it like $p $LIKE_ESCAPE" }
+                    val linked =
+                        links.map { (name, link) ->
+                            val inLink = labelColumns(link, "l$i").joinToString(" or ") { "$it like $p $LIKE_ESCAPE" }
+                            "t.$name.${link.idAttribute} in (select l$i.${link.idAttribute} from ${link.jpaName} l$i where $inLink)"
+                        }
+                    (own + linked).joinToString(" or ", "(", ")")
+                }.joinToString(" and ")
+                .ifEmpty { "1 = 1" }
+        return where to params
+    }
+
+    private fun labelColumns(
+        desc: AdminEntityDescriptor,
+        alias: String,
+    ): List<String> {
+        val numbers = desc.attributes.filter { Number::class.java.isAssignableFrom(it.javaType.kotlin.javaObjectType) }
+        return desc.attributes.filter(::isStringNonLob).map { "lower($alias.${it.name})" } +
+            (numbers.map { it.name } + desc.idAttribute).distinct().map { "lower(cast($alias.$it as String))" }
+    }
+
+    private fun labelWords(filter: AdminSearchQuery.Filter): List<String> {
+        val text = filter.value.lowercase()
+        return if (filter.fuzzy) {
+            text.filter(Char::isLetterOrDigit).toSet().map(Char::toString)
+        } else {
+            text.split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotEmpty).distinct()
+        }
+    }
+
+    private fun hasLabelWord(
+        target: AdminEntityDescriptor,
+        word: String,
+    ): Boolean {
+        val (where, params) = labelPrefilter(target, listOf(word), "w")
+        val query = entityManager.createQuery("select t.${target.idAttribute} from ${target.jpaName} t where $where")
+        params.forEach { (name, value) -> query.setParameter(name, value) }
+        return query.setMaxResults(1).resultList.isNotEmpty()
+    }
+
+    private fun filterValue(
+        attr: Attribute<*, *>,
+        raw: String,
+    ): Any? {
+        val type = attr.javaType
+        return when {
+            isAssociation(attr) -> {
+                convertId(raw, registry.getByJavaType(type)!!.idType)
+            }
+
+            type == String::class.java -> {
+                raw.lowercase()
+            }
+
+            type.isEnum -> {
+                type.enumConstants.first { (it as Enum<*>).name.equals(raw, ignoreCase = true) }
+            }
+
+            // Lists show booleans as Yes/No, so accept those too
+            type == Boolean::class.javaObjectType || type == Boolean::class.javaPrimitiveType -> {
+                when (raw.lowercase()) {
+                    "true", "yes" -> true
+                    "false", "no" -> false
+                    else -> null
+                }
+            }
+
+            // A type the search can't read (e.g. an Instant) comes back as the raw text, which can't match it
+            else -> {
+                convertSimpleValue(attr, raw, isNullable = true)?.takeIf { type.kotlin.javaObjectType.isInstance(it) }
+            }
+        }
     }
 
     private fun rootSearchableFields(desc: AdminEntityDescriptor): Set<String> =
@@ -399,7 +936,7 @@ class AdminCrudService(
             when (attr.persistentAttributeType) {
                 Attribute.PersistentAttributeType.MANY_TO_ONE,
                 Attribute.PersistentAttributeType.ONE_TO_ONE,
-                    -> {
+                -> {
                     val alias = "j_${attr.name}"
                     if (joinedAliases.add(alias)) {
                         joinBuilder.append(" left join x.${attr.name} $alias")
@@ -415,7 +952,9 @@ class AdminCrudService(
                     targetFields.forEach { field -> predicates += AssocPredicate(alias, field) }
                 }
 
-                else -> Unit
+                else -> {
+                    Unit
+                }
             }
         }
 
@@ -428,12 +967,22 @@ class AdminCrudService(
         return annotated?.getAnnotation(Lob::class.java) == null
     }
 
+    // Joins in the rows' linked records, whose names the lists show
+    private fun <T> TypedQuery<T>.withLinkedRecords(desc: AdminEntityDescriptor): TypedQuery<T> {
+        val links = desc.detailAttributes.filter(::isAssociation)
+        if (links.isEmpty()) return this
+        @Suppress("UNCHECKED_CAST")
+        val graph = entityManager.createEntityGraph(desc.javaType as Class<Any>)
+        links.forEach { graph.addAttributeNodes(it.name) }
+        return setHint("jakarta.persistence.loadgraph", graph)
+    }
+
     private fun isAssociation(attr: Attribute<*, *>): Boolean =
         attr.persistentAttributeType in
-                setOf(
-                    Attribute.PersistentAttributeType.MANY_TO_ONE,
-                    Attribute.PersistentAttributeType.ONE_TO_ONE,
-                )
+            setOf(
+                Attribute.PersistentAttributeType.MANY_TO_ONE,
+                Attribute.PersistentAttributeType.ONE_TO_ONE,
+            )
 
     private fun resolveAssociationValue(
         attr: Attribute<*, *>,
@@ -455,6 +1004,11 @@ class AdminCrudService(
         return findById(targetDesc.entityName, normalized)
             ?: throw IllegalArgumentException("${targetDesc.displayName} \"$normalized\" does not exist.")
     }
+
+    // The edit form posts a local date-time (no offset), read in the server's zone
+    private fun parseOffsetDateTime(value: String): OffsetDateTime =
+        runCatching { OffsetDateTime.parse(value) }
+            .getOrElse { LocalDateTime.parse(value).atZone(ZoneId.systemDefault()).toOffsetDateTime() }
 
     private fun convertSimpleValue(
         attr: Attribute<*, *>,
@@ -481,15 +1035,9 @@ class AdminCrudService(
                 BigDecimal::class -> normalized.toBigDecimal()
                 LocalDate::class -> LocalDate.parse(normalized)
                 LocalDateTime::class -> LocalDateTime.parse(normalized)
-                OffsetDateTime::class -> OffsetDateTime.parse(normalized)
+                OffsetDateTime::class -> parseOffsetDateTime(normalized)
                 UUID::class -> UUID.fromString(normalized)
-                else -> {
-                    if (attr.javaType.isEnum) {
-                        enumValue(attr.javaType.kotlin, normalized)
-                    } else {
-                        rawValue
-                    }
-                }
+                else -> if (attr.javaType.isEnum) enumValue(attr.javaType.kotlin, normalized) else rawValue
             }
         } catch (ex: Exception) {
             throw IllegalArgumentException("Invalid value for ${attr.name}: $rawValue")
@@ -521,16 +1069,13 @@ class AdminCrudService(
         size: Int,
     ) {
         if (size <= 0) return
-        firstResult = page.coerceAtLeast(0) * size
+        // Long math so a huge ?page= can't overflow into a negative offset
+        firstResult = (page.coerceAtLeast(0).toLong() * size).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         maxResults = size
     }
 
-    private fun Query.applySearchParam(
-        q: String?,
-        whereClause: String,
-    ) {
-        if (q.isNullOrBlank() || !whereClause.isNotBlank()) return
-        setParameter("q", "%" + q.trim().lowercase() + "%")
+    private fun Query.applySearch(search: SearchParts) {
+        search.params.forEach { (name, value) -> setParameter(name, value) }
     }
 
     private fun convertId(
@@ -546,15 +1091,35 @@ class AdminCrudService(
         }
 }
 
-private val temporalSortTypes: Set<Class<*>> = setOf(
-    LocalDate::class.java,
-    LocalDateTime::class.java,
-    OffsetDateTime::class.java,
-)
+// LIKE treats % and _ as wildcards; escape them so city=% looks for a literal %
+private const val LIKE_ESCAPE = "escape '\\'"
+
+// Linked rows matched by label are ranked in memory, so only this many; more and the database decides
+private const val MAX_LABEL_CANDIDATES = 500
+
+private fun likeEscape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+private val temporalSortTypes: Set<Class<*>> =
+    setOf(
+        LocalDate::class.java,
+        LocalDateTime::class.java,
+        OffsetDateTime::class.java,
+    )
 
 private data class SearchParts(
     val joinClause: String = "",
     val whereClause: String = "",
+    val params: Map<String, Any> = emptyMap(),
+    // Order for best matches first, when the search has text filters
+    val rank: String? = null,
+    // Only set on a query that orders by [rank]
+    val rankParams: Map<String, Any> = emptyMap(),
+)
+
+/** Restricts a listing to rows whose [attribute] points at [parent], e.g. the reviews of one product. */
+data class AdminListScope(
+    val attribute: String,
+    val parent: Any,
 )
 
 private data class AssocPredicate(
@@ -565,4 +1130,12 @@ private data class AssocPredicate(
 private data class AssocSearch(
     val joinClause: String,
     val predicates: Set<AssocPredicate>,
+)
+
+/** One row of an inline table: an existing record ([id]) to update or [delete], or a new one. */
+data class AdminInlineRow(
+    val inline: AdminInlineRelation,
+    val id: String?,
+    val delete: Boolean,
+    val values: Map<String, String>,
 )

@@ -1,0 +1,411 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+  <body>
+    <!-- One table cell value: link to a related record, empty marker, Yes/No badge, or truncated text -->
+    <th:block th:fragment="cell(data, href)">
+      <a
+        th:if="${href != null}"
+        class="link block max-w-60 truncate"
+        th:href="@{${href}}"
+        th:title="${data}"
+        th:text="${data}"
+        >cell</a
+      >
+      <th:block th:if="${href == null}">
+        <span th:if="${data == null}" class="text-dj-quiet">-</span>
+        <span th:if="${data == true}" class="badge-yes">Yes</span>
+        <span th:if="${data == false}" class="badge-no">No</span>
+        <span
+          th:if="${data != null and data != true and data != false}"
+          class="block max-w-60 truncate"
+          th:title="${data}"
+          th:text="${data}"
+          >cell</span
+        >
+      </th:block>
+    </th:block>
+
+    <!-- One form field's input, in the record's form or an inline table's cell (inline: never required
+         in the browser, since blank extra rows are skipped, and labelled by its column) -->
+    <th:block th:fragment="fieldInput(field, inputName, inputId, inline)">
+      <input
+        th:if="${field['inputType'] != 'textarea' and field['inputType'] != 'checkbox' and field['relation'] != true}"
+        th:type="${field['inputType']}"
+        th:id="${inputId}" th:aria-label="${inline ? field['label'] : null}"
+        th:name="${inputName}"
+        th:step="${field['inputType'] == 'datetime-local' ? 'any' : null}"
+        th:value="${field['value']}"
+        th:readonly="${field['readonly']}"
+        th:required="${field['required'] == true and !inline}"
+        class="input w-full"
+      />
+
+      <textarea
+        th:if="${field['inputType'] == 'textarea'}"
+        th:id="${inputId}" th:aria-label="${inline ? field['label'] : null}"
+        th:name="${inputName}"
+        th:readonly="${field['readonly']}"
+        th:required="${field['required'] == true and !inline}"
+        rows="5"
+        class="input w-full"
+        th:text="${field['value']}"
+      ></textarea>
+
+      <span th:if="${field['inputType'] == 'checkbox' and field['relation'] != true}">
+        <input type="hidden" th:name="${inputName}" value="false" th:if="${field['readonly'] != true}" />
+        <input
+          type="checkbox"
+          th:id="${inputId}"
+          th:name="${inputName}"
+          value="true"
+          th:checked="${field['value'] == 'true'}"
+          th:disabled="${field['readonly']}"
+          class="checkbox align-middle"
+          th:aria-label="${field['label']}"
+        />
+      </span>
+
+      <!-- A linked record: a search box like Django's autocomplete, so its table is never loaded whole.
+           The hidden input holds the chosen id; the script in entity-detail.html fills the list as you type. -->
+      <div th:if="${field['relation'] == true}" class="flex flex-wrap items-center gap-3">
+        <div
+          class="relative min-w-48 flex-1"
+          data-autocomplete
+          th:attr="data-url=${field['relationEntityName'] != null} ? @{${basePath + '/_autocomplete/' + field['relationEntityName']}} : null"
+        >
+          <input type="hidden" th:name="${inputName}" th:value="${field['relationValue']}" data-autocomplete-value />
+          <input
+            type="text"
+            th:id="${inputId}"
+            th:aria-label="${inline ? field['label'] : null}"
+            th:value="${field['relationLabel']}"
+            th:attr="data-label=${field['relationLabel']}"
+            th:readonly="${field['readonly']}"
+            th:required="${field['required'] == true and !inline}"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            th:aria-controls="${inputId + '-options'}"
+            autocomplete="off"
+            placeholder="Search…"
+            class="input w-full"
+          />
+          <ul
+            th:id="${inputId + '-options'}"
+            role="listbox"
+            hidden
+            class="fixed z-50 max-h-64 overflow-y-auto rounded-md border border-dj-border bg-dj-surface py-1 shadow-lg"
+          ></ul>
+        </div>
+        <!-- Like Django's add-another: opens the linked record's add form in a popup, which selects the new record here -->
+        <a
+          th:if="${field['relationEntityName'] != null and field['readonly'] != true}"
+          th:href="@{${basePath + '/' + field['relationEntityName'] + '/new'}(_popup=1)}"
+          th:attr="data-add-related=${inputId}"
+          target="_blank"
+          class="add-link"
+          th:title="${'Add another ' + field['label']}"
+          >+ Add</a
+        >
+        <a
+          th:if="${field['relationEntityName'] != null}"
+          th:href="${field['relationValue'] != null} ? @{${basePath + '/' + field['relationEntityName'] + '/' + field['relationValue']}} : '#'"
+          th:attr="data-open-link=@{${basePath + '/' + field['relationEntityName']}}"
+          th:hidden="${field['relationValue'] == null}"
+          class="add-link"
+          th:title="${'Open the selected ' + field['label']}"
+          >✎ Open</a
+        >
+      </div>
+    </th:block>
+
+    <!-- Search box with a clear link when a query is active -->
+    <th:block th:fragment="search(q, clearUrl)">
+      <div class="relative">
+        <svg class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dj-quiet" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clip-rule="evenodd" />
+        </svg>
+        <input
+          id="search-q"
+          type="search"
+          name="q"
+          placeholder="Search, or field=value"
+          aria-label="Search"
+          class="input w-64 py-1.5 pl-7"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="false"
+          aria-controls="search-suggestions"
+          autocomplete="off"
+          th:value="${q}"
+        />
+        <ul
+          id="search-suggestions"
+          role="listbox"
+          hidden
+          class="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-md border border-dj-border bg-dj-surface py-1 shadow-lg"
+        ></ul>
+      </div>
+      <!-- Every search rule, opened from the "?" next to the hint in the suggestions list -->
+      <dialog
+        id="search-rules"
+        aria-labelledby="search-rules-title"
+        class="m-auto w-[min(44rem,calc(100vw-2rem))] rounded-lg border border-dj-border bg-dj-surface p-0 text-dj-fg shadow-xl backdrop:bg-black/40"
+      >
+        <div class="max-h-[80vh] overflow-auto p-5 text-[13px] leading-relaxed [&_code]:rounded [&_code]:bg-dj-tint [&_code]:px-1 [&_code]:text-[12px] [&_code]:text-dj-fg">
+          <div class="mb-3 flex items-center justify-between gap-4">
+            <h2 id="search-rules-title" class="text-[15px] font-semibold">Search rules</h2>
+            <button type="button" data-close class="btn-plain px-2.5 py-1.5">Close</button>
+          </div>
+          <table class="w-full border-collapse text-left">
+            <thead>
+              <tr class="border-b border-dj-border text-[12px] text-dj-quiet">
+                <th scope="col" class="py-2 pr-3 font-medium">Rule</th>
+                <th scope="col" class="py-2 pr-3 font-medium">Example</th>
+                <th scope="col" class="py-2 font-medium">Finds</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Words</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>wireless AUD-002</code></td>
+                <td class="py-2 text-dj-quiet">Rows with every word in some field, not necessarily the same one</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Phrase</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>"wireless mouse"</code></td>
+                <td class="py-2 text-dj-quiet">The words together, in that order</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Number</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>7</code></td>
+                <td class="py-2 text-dj-quiet">Also the row with that id</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Text contains</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>city=li</code></td>
+                <td class="py-2 text-dj-quiet">Berlin and Dublin; exact matches first, then ones starting with it</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Exact</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>status=paid</code><br /><code>active=yes</code><br /><code>price=79.99</code></td>
+                <td class="py-2 text-dj-quiet">Numbers, ids, choices and yes/no match exactly</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Linked record</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>customer=2</code><br /><code>product=noise</code></td>
+                <td class="py-2 text-dj-quiet">By id, or by the name the list shows</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Any order</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>city~li</code></td>
+                <td class="py-2 text-dj-quiet">Text with those letters in any order, so Milan too; closest first</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Not</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>status!=shipped</code><br /><code>city!=berl</code></td>
+                <td class="py-2 text-dj-quiet">Everything = wouldn't find, including rows without a value</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Compare</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>price&gt;=100</code><br /><code>price&lt;50</code></td>
+                <td class="py-2 text-dj-quiet">Numbers and dates above or below; also &gt; and &lt;=</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Date</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>createdAt=2026</code><br /><code>createdAt=2026-02</code><br /><code>createdAt=2026-02-03</code></td>
+                <td class="py-2 text-dj-quiet">The whole year, month or day</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Date and time</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>createdAt&gt;=2026-02-03T10:00</code></td>
+                <td class="py-2 text-dj-quiet">From that minute on; write the time after a T</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Empty</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>phone=null</code><br /><code>phone!=null</code></td>
+                <td class="py-2 text-dj-quiet">Rows without a value, or with one</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">The word null</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>name="null"</code></td>
+                <td class="py-2 text-dj-quiet">Quoted, it is plain text</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Spaces</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>city="San Francisco"</code></td>
+                <td class="py-2 text-dj-quiet">Quote values with spaces</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Either</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>city=berlin OR city=madrid</code></td>
+                <td class="py-2 text-dj-quiet">Rows matching either side; only upper-case OR</td>
+              </tr>
+              <tr class="border-b border-dj-hairline align-top">
+                <th scope="row" class="whitespace-nowrap py-2 pr-3 font-medium">Both</th>
+                <td class="whitespace-nowrap py-2 pr-3 leading-6"><code>status=paid customer=2</code></td>
+                <td class="py-2 text-dj-quiet">Everything else must all match; AND is optional</td>
+              </tr>
+            </tbody>
+          </table>
+          <p th:if="${searchFields != null and !searchFields.isEmpty()}" class="mt-3 text-dj-quiet">
+            Fields here:
+            <th:block th:each="f, s : ${searchFields}"><code th:text="${f}">city</code><th:block th:unless="${s.last}">, </th:block></th:block>.
+            Field names ignore case.
+          </p>
+        </div>
+      </dialog>
+      <!-- Suggest "field=" for the word being typed, keeping any earlier terms: "id=2 po" offers "id=2 postalCode=";
+           after "status=" suggest that field's values. An empty box also shows the syntax. -->
+      <script th:inline="javascript">
+        (function () {
+          const fields = /*[[${searchFields}]]*/ [] || [];
+          const values = /*[[${searchValues}]]*/ {} || {};
+          const hint = "city=berlin, price>=100, createdAt=2026-02, phone=null, status!=paid, name~hdphn, a OR b";
+          const input = document.getElementById("search-q");
+          const list = document.getElementById("search-suggestions");
+          const rules = document.getElementById("search-rules");
+          rules?.querySelector("[data-close]")?.addEventListener("click", () => rules.close());
+          // A click on the backdrop (outside the panel) closes it too
+          rules?.addEventListener("click", (e) => e.target === rules && rules.close());
+          if (!input || !fields.length) return;
+          let options = [];
+          let active = -1;
+          // Whether the list is showing; set by suggest, cleared by close (Escape, blur, picking)
+          let open = false;
+          const render = () => {
+            const showHint = open && !input.value.trim();
+            const hintItem = document.createElement("li");
+            hintItem.role = "presentation";
+            hintItem.className = "flex items-start gap-2 border-b border-dj-hairline px-3 pb-2 pt-1 text-[12px] text-dj-quiet";
+            const hintText = document.createElement("span");
+            hintText.className = "min-w-0 flex-1";
+            hintText.textContent = "Try " + hint;
+            const help = document.createElement("button");
+            help.type = "button";
+            help.textContent = "?";
+            help.setAttribute("aria-label", "All search rules");
+            help.title = "All search rules";
+            help.className =
+              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-dj-border text-[11px] font-semibold text-dj-fg hover:bg-dj-tint focus:outline-none focus-visible:ring-2 focus-visible:ring-dj-primary";
+            // mousedown keeps focus in the input so the list doesn't close before the click
+            help.addEventListener("mousedown", (e) => e.preventDefault());
+            help.addEventListener("click", () => {
+              close();
+              rules.showModal();
+            });
+            hintItem.append(hintText, help);
+            list.replaceChildren(
+              ...(showHint ? [hintItem] : []),
+              ...options.map((o, i) => {
+                const li = document.createElement("li");
+                li.id = "search-suggestion-" + i;
+                li.role = "option";
+                li.textContent = o.label;
+                li.className = "cursor-pointer truncate px-3 py-1.5 text-[13px] text-dj-fg hover:bg-dj-tint" + (i === active ? " bg-dj-tint" : "");
+                li.setAttribute("aria-selected", i === active);
+                // mousedown keeps focus in the input so blur doesn't close the list first
+                li.addEventListener("mousedown", (e) => {
+                  e.preventDefault();
+                  pick(i);
+                });
+                return li;
+              }),
+            );
+            list.hidden = !options.length && !showHint;
+            if (!open) list.hidden = true;
+            input.setAttribute("aria-expanded", options.length > 0);
+            input.setAttribute("aria-activedescendant", active >= 0 ? "search-suggestion-" + active : "");
+          };
+          // Prefix matches first, then substrings ("code"), then letters in order ("pode" → postalCode); -1 = no match
+          const rank = (field, word) => {
+            if (field.startsWith(word)) return 0;
+            if (field.includes(word)) return 1;
+            let i = 0;
+            for (const c of field) if (c === word[i]) i++;
+            return i === word.length ? 2 : -1;
+          };
+          const suggest = () => {
+            // Complete the word at the caret, keeping whatever follows it
+            const head = input.value.slice(0, input.selectionStart ?? input.value.length);
+            const tail = input.value.slice(head.length);
+            const [, before, word] = head.match(/^(.*?)(\w*)$/s);
+            // No suggestions inside a quote (odd number of quotes so far) or mid-word
+            const inQuote = (head.match(/"/g) || []).length % 2 === 1;
+            // After "status=" or "active!=", that field's values
+            const typing = head.match(/(?:^|\s)(\w+)!?=(\w*)$/);
+            const field = typing && Object.keys(values).find((k) => k.toLowerCase() === typing[1].toLowerCase());
+            options = inQuote || /^\w/.test(tail)
+              ? []
+              : field
+              ? values[field]
+                  .filter((v) => v.startsWith(typing[2].toLowerCase()) && v !== typing[2].toLowerCase())
+                  .map((v) => ({ label: v, value: head.slice(0, head.length - typing[2].length) + v, tail }))
+              : /[=~<>!\"]\S*$/.test(head) // typing some other value
+              ? []
+              : fields
+                  .map((f) => ({ f, rank: rank(f.toLowerCase(), word.toLowerCase()) }))
+                  .filter((m) => m.rank >= 0)
+                  .sort((a, b) => a.rank - b.rank)
+                  .map(({ f }) => ({ label: f + "=", value: before + f + "=", tail }));
+            active = -1;
+            open = true;
+            render();
+          };
+          const close = () => {
+            options = [];
+            open = false;
+            render();
+          };
+          const pick = (i) => {
+            const { value, tail } = options[i];
+            input.value = value + tail;
+            input.setSelectionRange(value.length, value.length);
+            close();
+          };
+          input.addEventListener("input", suggest);
+          input.addEventListener("focus", suggest);
+          // Tabbing to the hint's "?" button keeps the list open; tabbing on past it closes the list
+          input.addEventListener("blur", (e) => list.contains(e.relatedTarget) || close());
+          list.addEventListener("focusout", (e) => e.relatedTarget === input || list.contains(e.relatedTarget) || close());
+          input.addEventListener("keydown", (e) => {
+            // Escape only closes the list, never clears what was typed (a search box's own Escape does)
+            if (e.key === "Escape") {
+              e.preventDefault();
+              close();
+              return;
+            }
+            if (!options.length) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const n = options.length;
+              active = (active + (e.key === "ArrowDown" ? 1 : n - 1 + (active < 0 ? 1 : 0))) % n;
+              render();
+            } else if (e.key === "Enter" && active >= 0) {
+              e.preventDefault();
+              pick(active);
+            }
+          });
+        })();
+      </script>
+      <button type="submit" class="btn-plain py-1.5">Search</button>
+      <a th:if="${q != null and !#strings.isEmpty(q)}" th:href="@{${clearUrl}}" class="link text-[13px]">Clear</a>
+      <!-- Parts of the query that can't work as typed, e.g. an unknown field or id=abc -->
+      <ul th:if="${searchProblems != null and !searchProblems.isEmpty()}" id="search-problems" class="basis-full text-[12px] text-dj-delete" role="status">
+        <li th:each="p : ${searchProblems}" th:text="${p}">There's no field "foo", so it was searched as text.</li>
+      </ul>
+    </th:block>
+    <!-- "Made by Pale Blue" credit, shown in the sidebar (desktop) and at the end of the page (mobile) -->
+    <p th:fragment="credit" class="flex items-center px-4 py-3 text-[12px] leading-none text-dj-quiet">
+      <a class="flex items-center gap-1.5 hover:text-dj-link" href="https://paleblueapps.com" target="_blank" rel="noopener">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 94 101" aria-hidden="true">
+          <path class="fill-[#01477F] stroke-[#01477F] dark:fill-[#8cc4ee] dark:stroke-[#8cc4ee]" d="M46.9492 7.60248C48.8652 7.6025 50.7612 7.72679 52.6191 7.95795C50.4752 10.8293 49.0741 14.2844 48.6787 18.0244C48.0911 17.9834 47.5101 17.9833 46.9492 17.9833C27.0709 17.9833 10.9082 34.1745 10.9082 54.0517C10.9084 73.929 27.0434 90.0917 46.9492 90.0917C66.8541 90.0915 83.0164 73.9576 83.0166 54.0517C83.0166 48.383 81.7044 43.0614 79.3721 38.2939C82.5972 36.5059 85.2839 33.8686 87.1289 30.7021C91.1242 37.569 93.3975 45.5511 93.3975 54.0517C93.3972 79.6963 72.5938 100.5 46.9492 100.5C21.3044 100.5 0.500225 79.6965 0.5 54.0517C0.5 28.4067 21.3043 7.60248 46.9492 7.60248Z" />
+          <path fill="#4EC2E5" d="M78.7149 38.0847C75.8907 39.5947 72.6751 40.4335 69.2636 40.4335C58.1067 40.4335 49.0469 31.4017 49.0469 20.2167C49.0469 19.6575 49.0469 19.0982 49.1308 18.539C62.1053 19.3219 73.2064 27.0675 78.7149 38.0847Z" />
+          <path fill="#4EC2E5" d="M89.4818 20.2169C89.4818 23.6563 88.615 26.8999 87.105 29.7241C79.9746 17.952 67.783 9.53529 53.5222 7.54996C57.2132 2.93617 62.8896 0.00012207 69.265 0.00012207C80.4499 0.00012207 89.4818 9.05993 89.4818 20.2169Z" />
+          <circle fill="#4EC2E5" cx="69.6362" cy="20.5" r="20.5" />
+        </svg>
+        <span>Made by <span class="font-medium">Pale Blue</span></span>
+      </a>
+    </p>
+  </body>
+</html>

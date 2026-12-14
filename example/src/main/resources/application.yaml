@@ -1,9 +1,11 @@
 spring:
   datasource:
-    url: jdbc:sqlite:data/app.sqlite3?foreign_keys=on
+    url: jdbc:sqlite:data/app.sqlite3?foreign_keys=on&date_class=TEXT
     driver-class-name: org.sqlite.JDBC
 
   jpa:
+    # Like many real apps: no session while views render. The admin must still work.
+    open-in-view: false
     hibernate:
       ddl-auto: update
     database-platform: org.hibernate.community.dialect.SQLiteDialect
@@ -18,10 +20,15 @@ spring:
       enabled: true
       base-path: /admin
       ui:
-        title: My Admin
+        title: Brightcart Admin
+        logo-url: /brightcart-logo.svg
         index-fragments:
           before-entities:
             - "admin/example-index-panels :: overview"
       pagination:
         default-size: 25
         max-size: 200
+      # The demo's login; a real app reads these from the environment
+      security:
+        username: ${ADMIN_USERNAME:admin}
+        password: ${ADMIN_PASSWORD:admin}

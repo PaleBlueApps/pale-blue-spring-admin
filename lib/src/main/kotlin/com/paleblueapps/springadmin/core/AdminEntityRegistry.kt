@@ -1,9 +1,13 @@
 package com.paleblueapps.springadmin.core
 
 import com.paleblueapps.springadmin.annotation.AdminComputedField
+import com.paleblueapps.springadmin.annotation.AdminInline
 import jakarta.persistence.EntityManager
 import jakarta.persistence.GeneratedValue
+import jakarta.persistence.ManyToMany
+import jakarta.persistence.OneToMany
 import jakarta.persistence.metamodel.Attribute
+import java.lang.reflect.AnnotatedElement
 import java.util.Locale
 
 class AdminEntityRegistry(
@@ -26,6 +30,74 @@ class AdminEntityRegistry(
         entitiesByKey.values.find {
             it.javaType.isAssignableFrom(type) || type.isAssignableFrom(it.javaType)
         }
+
+    /**
+     * Entities that reference [target] through a singular association (MANY_TO_ONE / ONE_TO_ONE)
+     * which [target] does not already expose as a `mappedBy` collection.
+     * E.g. `UserRole.user` shows up for `User` even though `User` has no `userRoles` field.
+     */
+    fun inverseRelations(target: AdminEntityDescriptor): List<AdminInverseRelation> {
+        val alreadyMapped =
+            entityManager.metamodel
+                .entity(target.javaType)
+                .pluralAttributes
+                .mapNotNull { plural ->
+                    val member = plural.javaMember as? AnnotatedElement ?: return@mapNotNull null
+                    val mappedBy =
+                        member.getAnnotation(OneToMany::class.java)?.mappedBy
+                            ?: member.getAnnotation(ManyToMany::class.java)?.mappedBy
+                    mappedBy?.takeIf { it.isNotBlank() }?.let { plural.elementType.javaType to it }
+                }.toSet()
+
+        return all().flatMap { source ->
+            source.detailAttributes
+                .filter { attr ->
+                    attr.persistentAttributeType in
+                        setOf(
+                            Attribute.PersistentAttributeType.MANY_TO_ONE,
+                            Attribute.PersistentAttributeType.ONE_TO_ONE,
+                        ) &&
+                        attr.javaType.isAssignableFrom(target.javaType) &&
+                        (source.javaType to attr.name) !in alreadyMapped
+                }.map { attr -> AdminInverseRelation(source = source, attribute = attr.name) }
+        }
+    }
+
+    /** [target]'s own `@OneToMany(mappedBy)` collection [name], as the rows pointing back at it, so it can be queried in pages. */
+    fun mappedCollection(
+        target: AdminEntityDescriptor,
+        name: String,
+    ): AdminInverseRelation? {
+        val plural =
+            entityManager.metamodel
+                .entity(target.javaType)
+                .pluralAttributes
+                .find { it.name == name } ?: return null
+        val member = plural.javaMember as? AnnotatedElement ?: return null
+        // A collection that filters or orders its rows (e.g. @SQLRestriction("deleted = false")) is read as declared
+        if (member.annotations.any { it.annotationClass.simpleName in collectionShapers }) return null
+        val mappedBy = member.getAnnotation(OneToMany::class.java)?.mappedBy?.takeIf { it.isNotBlank() } ?: return null
+        // Exactly the element type: a parent class's table would also hold its other subclasses' rows
+        val source = entitiesByKey.values.find { it.javaType == plural.elementType.javaType } ?: return null
+        return AdminInverseRelation(source, mappedBy)
+    }
+
+    /** [target]'s collections marked @AdminInline, edited inside its form. */
+    fun inlines(target: AdminEntityDescriptor): List<AdminInlineRelation> =
+        entityManager.metamodel
+            .entity(target.javaType)
+            .pluralAttributes
+            .mapNotNull { plural ->
+                val member = plural.javaMember as? AnnotatedElement ?: return@mapNotNull null
+                val inline = member.getAnnotation(AdminInline::class.java) ?: return@mapNotNull null
+                val mappedBy = member.getAnnotation(OneToMany::class.java)?.mappedBy?.takeIf { it.isNotBlank() }
+                val source = getByJavaType(plural.elementType.javaType)
+                // Rows are saved by setting their link back to the parent, so it needs mappedBy
+                check(mappedBy != null && source != null) {
+                    "@AdminInline ${target.displayName}.${plural.name} must be a @OneToMany(mappedBy = ...) of an admin entity."
+                }
+                AdminInlineRelation(plural.name, AdminInverseRelation(source, mappedBy), inline.extra)
+            }
 
     private fun discoverEntities(): Map<String, AdminEntityDescriptor> =
         mutableMapOf<String, AdminEntityDescriptor>()
@@ -102,3 +174,22 @@ class AdminEntityRegistry(
                 }
             }.toMap()
 }
+
+data class AdminInlineRelation(
+    // The parent's collection field, also the prefix of its rows' form fields: items-0-product
+    val name: String,
+    val relation: AdminInverseRelation,
+    val extra: Int,
+)
+
+data class AdminInverseRelation(
+    val source: AdminEntityDescriptor,
+    val attribute: String,
+) {
+    // Used as the `{rel}` path segment, e.g. "userRole.user"
+    val key: String get() = "${source.entityName}.$attribute"
+}
+
+// jakarta.persistence and org.hibernate.annotations names that change which rows a collection holds, or their order
+private val collectionShapers =
+    setOf("OrderBy", "OrderColumn", "SQLOrder", "SortComparator", "SortNatural", "SQLRestriction", "Where", "Filter", "Filters")

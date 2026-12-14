@@ -3,8 +3,8 @@ package com.paleblueapps.springadminexample.example
 import org.hamcrest.Matchers
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.jdbc.Sql
@@ -24,9 +24,9 @@ class AdminIndexFlowTest(
             .get("/admin")
             .andExpect {
                 status { isOk() }
-                content { string(Matchers.containsString("Admin Home Extension")) }
-                content { string(Matchers.containsString("Custom index content rendered before entities")) }
-                content { string(Matchers.containsString("href=\"/admin/user\"")) }
+                content { string(Matchers.containsString("Store overview")) }
+                content { string(Matchers.containsString("ORD-2026-")) }
+                content { string(Matchers.containsString("href=\"/admin/customer\"")) }
             }
     }
 
@@ -38,7 +38,7 @@ class AdminIndexFlowTest(
         @DynamicPropertySource
         fun registerProperties(registry: DynamicPropertyRegistry) {
             registry.add("spring.datasource.url") {
-                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on"
+                "jdbc:sqlite:${databaseFile.toAbsolutePath()}?foreign_keys=on&date_class=TEXT"
             }
         }
     }
