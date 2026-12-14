@@ -315,7 +315,8 @@
           hidden.dispatchEvent(new Event("change", { bubbles: true }));
           closeList();
         };
-        document.addEventListener("focusin", (e) => isAcInput(e.target) && search(e.target));
+        // Selects the chosen name, so typing replaces it instead of adding to it
+        document.addEventListener("focusin", (e) => isAcInput(e.target) && (e.target.select(), search(e.target)));
         document.addEventListener("input", (e) => {
           if (!isAcInput(e.target)) return;
           // The shown matches are for the old text: arrows and Enter wait for the new ones
