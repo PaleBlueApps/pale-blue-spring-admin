@@ -38,7 +38,12 @@ class AdminSecurityTest(
 
     @Test
     fun `the app's own pages keep Spring Boot's default security`() {
-        mockMvc.get("/brightcart-logo.svg").andExpect { status { isUnauthorized() } }
+        mockMvc.get("/account").andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `anyone can load the admin's logo`() {
+        mockMvc.get("/brightcart-logo.svg").andExpect { status { isOk() } }
     }
 
     @Test
@@ -95,7 +100,7 @@ class AdminSecurityTest(
                 with(csrf())
             }.andExpect { redirectedUrl("/admin") }
         mockMvc.get("/admin/order") { session = adminSession }.andExpect { status { isOk() } }
-        mockMvc.get("/brightcart-logo.svg") { session = adminSession }.andExpect { status { isUnauthorized() } }
+        mockMvc.get("/account") { session = adminSession }.andExpect { status { isUnauthorized() } }
     }
 
     @Test
@@ -103,7 +108,7 @@ class AdminSecurityTest(
         val session = MockHttpSession()
         // The app's login remembers this page to come back to
         mockMvc
-            .get("/brightcart-logo.svg") {
+            .get("/account") {
                 this.session = session
                 accept = MediaType.TEXT_HTML
             }.andExpect { redirectedUrl("/login") }

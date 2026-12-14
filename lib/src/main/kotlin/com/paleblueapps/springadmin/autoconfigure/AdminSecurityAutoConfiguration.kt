@@ -71,14 +71,21 @@ class AdminSecurityAutoConfiguration {
                 val uri = (request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI) as? String)?.removePrefix(request.contextPath)
                 request.dispatcherType == DispatcherType.ERROR && uri != null && (uri == base || uri.startsWith("$base/"))
             }
+        // The logo is on the login page too, so anyone may load it (when it's on this server)
+        val logo =
+            props.ui.logoUrl
+                ?.takeIf { it.startsWith("/") && !it.startsWith("//") }
+                ?.substringBefore('?')
+                ?.substringBefore('#')
+        val matchers = listOfNotNull(pathPattern(base), pathPattern("$base/**"), adminError, logo?.let { pathPattern(it) })
         http
-            .securityMatcher(OrRequestMatcher(pathPattern(base), pathPattern("$base/**"), adminError))
+            .securityMatcher(OrRequestMatcher(matchers))
             .authorizeHttpRequests {
                 it
                     // The request that failed was already let in (or turned away) on its own
                     .dispatcherTypeMatchers(DispatcherType.ERROR)
                     .permitAll()
-                    .requestMatchers("$base/login")
+                    .requestMatchers(*listOfNotNull("$base/login", logo).toTypedArray())
                     .permitAll()
                     .anyRequest()
                     .hasRole(security.role)
