@@ -117,6 +117,14 @@ class AdminRelationListFlowTest(
         for (url in listOf("/admin/category/1/rel/product.category", "/admin/customer/1/rel/orders", "/admin/product")) {
             mockMvc.get(url) { param("page", "100000000") }.andExpect { status { isOk() } }
         }
+        // Sorted by a date, which pages the rows in memory
+        for (url in listOf("/admin/review", "/admin/customer/1/rel/review.customer")) {
+            mockMvc
+                .get(url) {
+                    param("sort", "createdAt")
+                    param("page", "100000000")
+                }.andExpect { status { isOk() } }
+        }
     }
 
     @Test

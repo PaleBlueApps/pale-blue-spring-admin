@@ -369,7 +369,8 @@ class AdminCrudService(
         }
 
         val total = items.size
-        val from = (page.coerceAtLeast(0) * size).coerceAtMost(total)
+        // Long math so a huge ?page= can't overflow into a negative offset
+        val from = (page.coerceAtLeast(0).toLong() * size).coerceAtMost(total.toLong()).toInt()
         val to = (from + size).coerceAtMost(total)
         return DataPage(content = items.subList(from, to), page = page, size = size, totalElements = total.toLong())
     }
