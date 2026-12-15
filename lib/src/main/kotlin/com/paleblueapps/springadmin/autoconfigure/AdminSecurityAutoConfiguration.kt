@@ -2,6 +2,8 @@ package com.paleblueapps.springadmin.autoconfigure
 
 import jakarta.servlet.DispatcherType
 import jakarta.servlet.RequestDispatcher
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
@@ -10,12 +12,16 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
+import org.springframework.http.HttpMethod
 import org.springframework.security.authentication.ProviderManager
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.core.userdetails.User
 import org.springframework.security.provisioning.InMemoryUserDetailsManager
 import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler
+import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
 import org.springframework.security.web.authentication.logout.LogoutFilter
 import org.springframework.security.web.context.DelegatingSecurityContextRepository
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
@@ -77,6 +83,17 @@ class AdminSecurityAutoConfiguration {
                 ?.takeIf { it.startsWith("/") && !it.startsWith("//") }
                 ?.substringBefore('?')
                 ?.substringBefore('#')
+        // Its own page to return to after logging in, never one of the app's
+        val requestCache = HttpSessionRequestCache().apply { setSessionAttrName(ADMIN_SAVED_REQUEST_KEY) }
+        val successHandler =
+            SavedRequestAwareAuthenticationSuccessHandler().apply {
+                setDefaultTargetUrl(base)
+                setRequestCache(requestCache)
+            }
+        val failureHandler = SimpleUrlAuthenticationFailureHandler("$base/login?error")
+        val lockedUrl = "$base/login?locked"
+        val throttle = security.loginLimit.takeIf { it.enabled }?.let { LoginThrottle(it.maxFailures, it.lockout) }
+        val loginPost = pathPattern(HttpMethod.POST, "$base/login")
         val matchers = listOfNotNull(pathPattern(base), pathPattern("$base/**"), adminError, logo?.let { pathPattern(it) })
         http
             .securityMatcher(OrRequestMatcher(matchers))
@@ -92,13 +109,21 @@ class AdminSecurityAutoConfiguration {
             }.formLogin {
                 it
                     .loginPage("$base/login")
-                    .defaultSuccessUrl(base, false)
-                    .failureUrl("$base/login?error")
+                    .successHandler { request, response, auth ->
+                        throttle?.reset(request.remoteAddr)
+                        successHandler.onAuthenticationSuccess(request, response, auth)
+                    }.failureHandler { request, response, e ->
+                        throttle?.recordFailure(request.remoteAddr)
+                        if (throttle?.isLocked(request.remoteAddr) == true) {
+                            response.sendRedirect(request.contextPath + lockedUrl)
+                        } else {
+                            failureHandler.onAuthenticationFailure(request, response, e)
+                        }
+                    }
             }
             // Its own place in the session: the app's logins don't open the admin, and the admin's doesn't open the app
             .securityContext { it.securityContextRepository(adminContextRepository()) }
-            // And its own page to return to after logging in, never one of the app's
-            .requestCache { cache -> cache.requestCache(HttpSessionRequestCache().apply { setSessionAttrName(ADMIN_SAVED_REQUEST_KEY) }) }
+            .requestCache { it.requestCache(requestCache) }
             .logout {
                 it
                     .logoutUrl("$base/logout")
@@ -113,6 +138,18 @@ class AdminSecurityAutoConfiguration {
             }, LogoutFilter::class.java)
             // Only the admin user: no falling through to the app's own users. CSRF stays on (the forms send the token).
             .authenticationManager(ProviderManager(DaoAuthenticationProvider(InMemoryUserDetailsManager(user))))
+        if (throttle != null) {
+            // A locked-out client's password isn't even checked. By remoteAddr, never a header the client could set:
+            // behind a proxy, the app sets server.forward-headers-strategy so remoteAddr is the client's.
+            http.addFilterBefore({ request, response, chain ->
+                request as HttpServletRequest
+                if (loginPost.matches(request) && throttle.isLocked(request.remoteAddr)) {
+                    (response as HttpServletResponse).sendRedirect(request.contextPath + lockedUrl)
+                } else {
+                    chain.doFilter(request, response)
+                }
+            }, UsernamePasswordAuthenticationFilter::class.java)
+        }
         return http.build()
     }
 

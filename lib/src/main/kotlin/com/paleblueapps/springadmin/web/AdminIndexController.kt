@@ -38,6 +38,7 @@ class AdminIndexController(
     fun login(
         @RequestParam(required = false) error: String?,
         @RequestParam(required = false) logout: String?,
+        @RequestParam(required = false) locked: String?,
         model: Model,
     ): String {
         model.addAttribute("title", props.ui.title)
@@ -46,6 +47,13 @@ class AdminIndexController(
         model.addAttribute("bare", true)
         model.addAttribute("loginError", error != null)
         model.addAttribute("loggedOut", logout != null)
+        model.addAttribute("loginLocked", locked != null)
+        model.addAttribute(
+            "lockoutMinutes",
+            props.security.loginLimit.lockout
+                .toMinutes()
+                .coerceAtLeast(1),
+        )
         return "sda/login"
     }
 }
