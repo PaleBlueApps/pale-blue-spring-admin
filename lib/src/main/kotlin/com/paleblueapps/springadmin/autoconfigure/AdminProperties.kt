@@ -1,6 +1,7 @@
 package com.paleblueapps.springadmin.autoconfigure
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import java.time.Duration
 
 @ConfigurationProperties(prefix = "spring.data.admin")
 data class AdminProperties(
@@ -35,9 +36,24 @@ data class AdminProperties(
         // Plain text, or encoded with its id prefix, e.g. {bcrypt}$2a$10$...
         val password: String? = null,
         val role: String = "ADMIN",
+        val loginLimit: LoginLimit = LoginLimit(),
     ) {
         // Kept out of logs
-        override fun toString() = "Security(enabled=$enabled, username=$username, password=${password?.let { "******" }}, role=$role)"
+        override fun toString() =
+            "Security(enabled=$enabled, username=$username, password=${password?.let { "******" }}, role=$role, loginLimit=$loginLimit)"
+
+        // Locks a client (by IP) out of the login after too many failed attempts
+        data class LoginLimit(
+            val enabled: Boolean = true,
+            val maxFailures: Int = 5,
+            // Counted from the last failure, e.g. 15m
+            val lockout: Duration = Duration.ofMinutes(15),
+        ) {
+            init {
+                require(maxFailures >= 1) { "login-limit.max-failures must be at least 1" }
+                require(lockout.isPositive) { "login-limit.lockout must be positive" }
+            }
+        }
     }
 
     data class Pagination(

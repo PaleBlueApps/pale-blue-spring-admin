@@ -203,7 +203,14 @@ spring:
         username: ${ADMIN_USERNAME}
         password: ${ADMIN_PASSWORD} # plain text, or encoded with its prefix, e.g. {bcrypt}$2a$10$...
         role: ADMIN # optional, the default
+        login-limit: # optional, these are the defaults
+          enabled: true
+          max-failures: 5 # failed logins in a row from one IP address...
+          lockout: 15m # ...lock it out for this long after its last failure
 ```
+
+- Logins are rate limited: after `max-failures` failed attempts, that IP address can't log in, even with the right password, until `lockout` has passed. The counts are kept in memory, so each instance of your app counts on its own.
+- Behind a proxy or load balancer, set `server.forward-headers-strategy=native` (or `framework`) so the admin sees each client's own IP address. Otherwise every client shares the proxy's address, and one client's failed attempts lock everyone out.
 
 - Only the admin's pages are covered. The rest of your app keeps its own security, including Spring Boot's default if you rely on it.
 - The admin's forms are protected against cross-site requests (CSRF). Keep CSRF on if you secure the admin yourself: the admin's forms already send the token.

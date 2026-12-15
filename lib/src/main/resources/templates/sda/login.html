@@ -17,6 +17,9 @@
       <div th:if="${loginError}" class="alert-error mb-4" role="alert">
         Please enter the correct username and password. Both are case-sensitive.
       </div>
+      <div th:if="${loginLocked}" class="alert-error mb-4" role="alert">
+        Too many failed attempts. Try again in <span th:text="${lockoutMinutes}">15</span> minutes.
+      </div>
       <div th:if="${loggedOut}" class="alert-success mb-4" role="status">You've been logged out.</div>
 
       <form class="module" th:action="@{${basePath + '/login'}}" method="post">
