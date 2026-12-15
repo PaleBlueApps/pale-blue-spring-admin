@@ -113,7 +113,7 @@ class AdminSecurityAutoConfiguration {
                         throttle?.reset(request.remoteAddr)
                         successHandler.onAuthenticationSuccess(request, response, auth)
                     }.failureHandler { request, response, e ->
-                        throttle?.recordFailure(request.remoteAddr)
+                        // Already counted when it came in
                         if (throttle?.isLocked(request.remoteAddr) == true) {
                             response.sendRedirect(request.contextPath + lockedUrl)
                         } else {
@@ -143,7 +143,7 @@ class AdminSecurityAutoConfiguration {
             // behind a proxy, the app sets server.forward-headers-strategy so remoteAddr is the client's.
             http.addFilterBefore({ request, response, chain ->
                 request as HttpServletRequest
-                if (loginPost.matches(request) && throttle.isLocked(request.remoteAddr)) {
+                if (loginPost.matches(request) && !throttle.tryAcquire(request.remoteAddr)) {
                     (response as HttpServletResponse).sendRedirect(request.contextPath + lockedUrl)
                 } else {
                     chain.doFilter(request, response)
