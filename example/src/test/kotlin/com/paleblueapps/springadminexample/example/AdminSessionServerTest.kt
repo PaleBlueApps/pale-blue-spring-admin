@@ -44,7 +44,7 @@ class AdminSessionServerTest {
             .run(*(defaults + properties).map { "--$it" }.toTypedArray())
     }
 
-    /** Opens the login page first thing, logs in, and returns the name of the cookie that carries the login. */
+    /** Opens the login page first thing, logs in, follows a link, and returns the name of the cookie that carries the login. */
     private fun logIn(app: ConfigurableApplicationContext): String {
         val contextPath = app.environment.getProperty("server.servlet.context-path", "")
         val url = "http://localhost:${app.environment.getProperty("local.server.port")}$contextPath"
@@ -61,7 +61,9 @@ class AdminSessionServerTest {
                 .POST(HttpRequest.BodyPublishers.ofString(form))
                 .build()
         assertEquals(302, browser.send(login, BodyHandlers.discarding()).statusCode())
-        val list = browser.send(HttpRequest.newBuilder(URI("$url/admin/order")).build(), BodyHandlers.discarding())
+        val home = browser.send(HttpRequest.newBuilder(URI("$url/admin")).build(), BodyHandlers.ofString()).body()
+        val link = Regex("href=\"([^\"]*/order)\"").find(home)!!.groupValues[1]
+        val list = browser.send(HttpRequest.newBuilder(URI(url).resolve(link)).build(), BodyHandlers.discarding())
         assertEquals(200, list.statusCode())
         return cookies.cookieStore.cookies
             .single()
@@ -92,13 +94,14 @@ class AdminSessionServerTest {
         }
 
     @Test
-    fun `a base path whose links would break is refused`() {
-        for (path in listOf("/", "/admin/")) {
-            val error = assertThrows<Exception> { start("spring.data.admin.base-path=$path").close() }
-            assertContains(
-                generateSequence<Throwable>(error) { it.cause }.last().message.orEmpty(),
-                "basePath must be a path such as /admin",
-            )
-        }
+    fun `a base path can end in a slash`() = start("spring.data.admin.base-path=/admin/").use { assertEquals("JSESSIONID", logIn(it)) }
+
+    @Test
+    fun `the login can't take over the whole site`() {
+        val error = assertThrows<Exception> { start("spring.data.admin.base-path=/").close() }
+        assertContains(
+            generateSequence<Throwable>(error) { it.cause }.last().message.orEmpty(),
+            "base-path of its own, such as /admin",
+        )
     }
 }

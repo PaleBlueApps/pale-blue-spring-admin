@@ -114,6 +114,7 @@ class AdminSecurityAutoConfiguration {
         props: AdminProperties,
     ): SecurityFilterChain {
         val base = props.basePath.trimEnd('/')
+        check(base.isNotEmpty()) { "Spring Admin's login needs a spring.data.admin.base-path of its own, such as /admin." }
         val security = props.security
         val username = security.username?.takeIf { it.isNotBlank() }
         val password = security.password?.takeIf { it.isNotBlank() }

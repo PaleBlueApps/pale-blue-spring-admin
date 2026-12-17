@@ -49,7 +49,7 @@ Maven
 ```
 
 ### 2) Configure properties (application.yml or application.properties)
-The library is enabled by default. You can control the base path (such as `/admin`, without a `/` at the end), UI title, and pagination.
+The library is enabled by default. You can control the base path, UI title, and pagination.
 
 #### application.properties example
 ```properties

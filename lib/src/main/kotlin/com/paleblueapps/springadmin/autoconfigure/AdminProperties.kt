@@ -4,18 +4,19 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
 
 @ConfigurationProperties(prefix = "spring.data.admin")
-data class AdminProperties(
+class AdminProperties(
     val enabled: Boolean = true,
-    val basePath: String = "/admin",
+    basePath: String = "/admin",
     val ui: Ui = Ui(),
     val pagination: Pagination = Pagination(),
     val security: Security = Security(),
 ) {
+    // The admin's links add their own slash
+    val basePath: String = basePath.trimEnd('/').ifEmpty { basePath }
+
     init {
         require(basePath.isNotBlank()) { "basePath must not be blank" }
         require(basePath.startsWith("/")) { "basePath must start with /" }
-        // The admin's links add their own slash, and Spring Security refuses a double one
-        require(!basePath.endsWith("/")) { "basePath must be a path such as /admin, without a / at the end" }
     }
 
     data class Ui(

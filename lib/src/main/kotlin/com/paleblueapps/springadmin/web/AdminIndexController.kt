@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 
 @Controller
-@RequestMapping(path = ["\${spring.data.admin.base-path:/admin}"])
+// Without a trailing slash, as in AdminProperties
+@RequestMapping(path = ["#{'\${spring.data.admin.base-path:/admin}'.replaceAll('/+$', '')}"])
 class AdminIndexController(
     private val registry: AdminEntityRegistry,
     private val props: AdminProperties,
