@@ -151,6 +151,9 @@ class OrderItem(
 
 Inlines are opt-in because every row is shown and saved with the parent. Use them for records that belong to their parent and stay few, like order items. Larger or independent collections, like a customer's orders, are better left to the related records tables and their own pages.
 
+#### JSON columns
+A `@JdbcTypeCode(SqlTypes.JSON)` field is edited as JSON text, read and written by the same mapper Hibernate stores it with. JSON that doesn't fit the field's type is refused and nothing is saved. Fields of other types the form can't read back from text, such as embedded values, are shown read-only.
+
 #### 5c) Add custom content to the admin index page
 You can inject Thymeleaf fragments before or after the entity list on the dashboard without overriding `sda/index.html`.
 

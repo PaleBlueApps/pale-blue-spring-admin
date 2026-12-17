@@ -7,6 +7,10 @@ import jakarta.persistence.TypedQuery
 import jakarta.persistence.metamodel.Attribute
 import jakarta.persistence.metamodel.SingularAttribute
 import org.hibernate.Hibernate
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.engine.spi.SharedSessionContractImplementor
+import org.hibernate.type.SqlTypes
+import org.hibernate.type.descriptor.java.JavaType
 import org.springframework.beans.BeanWrapperImpl
 import org.springframework.transaction.annotation.Transactional
 import java.lang.reflect.AnnotatedElement
@@ -258,7 +262,7 @@ class AdminCrudService(
         val existing =
             findById(entityKey, idValue)
                 ?: throw IllegalArgumentException("${desc.displayName} \"$idValue\" does not exist.")
-        // Changed in place, so whatever the form doesn't hold (collections, JSON columns) stays as it is.
+        // Changed in place, so whatever the form doesn't hold (collections, read-only fields) stays as it is.
         // Every value is read before any is set, so a lookup can't flush a half-changed record.
         desc.detailAttributes
             .filter { it.name in values && it.name != desc.idAttribute && isEditable(it) }
@@ -294,9 +298,69 @@ class AdminCrudService(
         return if (isAssociation(attribute)) {
             resolveAssociationValue(attribute, rawValue, isOptional = false, isNullable = isNullable)
         } else {
-            convertSimpleValue(attribute, rawValue, isNullable)
+            convertFormValue(desc, attribute, rawValue, isNullable)
         }
     }
+
+    private fun convertFormValue(
+        desc: AdminEntityDescriptor,
+        attribute: Attribute<*, *>,
+        rawValue: String?,
+        isNullable: Boolean,
+    ): Any? {
+        if (!isJson(attribute) || rawValue.isNullOrBlank()) return convertSimpleValue(attribute, rawValue, isNullable)
+        val session = entityManager.unwrap(SharedSessionContractImplementor::class.java)
+        val value =
+            try {
+                session.factory.sessionFactoryOptions.jsonFormatMapper
+                    .fromString(rawValue, jsonType(session, desc, attribute), session)
+            } catch (_: Exception) {
+                throw IllegalArgumentException("${attribute.name} must be valid JSON of the same shape as before.")
+            }
+        if (value == null && !isNullable) throw IllegalArgumentException("${attribute.name} is required.")
+        // The mapper doesn't know Kotlin's types: a null in a Set<String> would only fail later, in the app.
+        // ponytail: checks the outermost list or map only, not nested ones
+        val items = (value as? Map<*, *>)?.values ?: value as? Collection<*>
+        val itemType =
+            desc.javaType.kotlin.memberProperties
+                .find { it.name == attribute.name }
+                ?.returnType
+                ?.arguments
+                ?.lastOrNull()
+                ?.type
+        require(items == null || itemType?.isMarkedNullable != false || items.none { it == null }) {
+            "${attribute.name} cannot contain null."
+        }
+        return value
+    }
+
+    /** [value] of a JSON column as the text to edit, written by the mapper Hibernate stores it with. */
+    fun formatJson(
+        desc: AdminEntityDescriptor,
+        attribute: Attribute<*, *>,
+        value: Any,
+    ): String {
+        val session = entityManager.unwrap(SharedSessionContractImplementor::class.java)
+        return session.factory.sessionFactoryOptions.jsonFormatMapper
+            .toString(value, jsonType(session, desc, attribute), session)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun jsonType(
+        session: SharedSessionContractImplementor,
+        desc: AdminEntityDescriptor,
+        attribute: Attribute<*, *>,
+    ): JavaType<Any> =
+        session.factory.mappingMetamodel
+            .getEntityDescriptor(desc.javaType)
+            .findAttributeMapping(attribute.name)
+            .javaType as JavaType<Any>
+
+    /** A `@JdbcTypeCode(SqlTypes.JSON)` column, edited as JSON text. One held in a String is already text. */
+    fun isJson(attr: Attribute<*, *>): Boolean =
+        attr.persistentAttributeType == Attribute.PersistentAttributeType.BASIC &&
+            attr.javaType != String::class.java &&
+            (attr.javaMember as? AnnotatedElement)?.getAnnotation(JdbcTypeCode::class.java)?.value == SqlTypes.JSON
 
     private fun writeFieldValue(
         target: Any,
@@ -316,8 +380,9 @@ class AdminCrudService(
         }
     }
 
-    /** Whether the form can read [attr] back from text. Others (JSON columns, embedded values) are shown read-only. */
-    fun isEditable(attr: Attribute<*, *>): Boolean = isAssociation(attr) || attr.javaType.isEnum || attr.javaType.kotlin in convertibleTypes
+    /** Whether the form can read [attr] back from text. Others (e.g. embedded values) are shown read-only. */
+    fun isEditable(attr: Attribute<*, *>): Boolean =
+        isAssociation(attr) || isJson(attr) || attr.javaType.isEnum || attr.javaType.kotlin in convertibleTypes
 
     /**
      * Creates ([id] null) or updates a record together with its inline rows, all or nothing:
@@ -494,7 +559,7 @@ class AdminCrudService(
                 }
 
                 else -> {
-                    val converted = convertSimpleValue(attribute, values[name], parameter.type.isMarkedNullable)
+                    val converted = convertFormValue(desc, attribute, values[name], parameter.type.isMarkedNullable)
                     if (converted != null || !parameter.isOptional) {
                         args[parameter] = converted
                     }

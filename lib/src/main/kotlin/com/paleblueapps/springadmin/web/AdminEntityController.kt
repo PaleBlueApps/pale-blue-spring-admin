@@ -454,7 +454,7 @@ class AdminEntityController(
                         "name" to attr.name,
                         "label" to AdminLabels.of(attr.name),
                         "inputType" to inputTypeFor(attr),
-                        "value" to formatValue(attr, value),
+                        "value" to if (value != null && crud.isJson(attr)) crud.formatJson(desc, attr, value) else formatValue(attr, value),
                         "required" to isFieldRequired(attr, desc, createMode),
                         "readonly" to ((!createMode && attr.name == desc.idAttribute) || !crud.isEditable(attr)),
                         "relation" to (relationDesc != null),
@@ -729,7 +729,7 @@ class AdminEntityController(
     }
 
     private fun inputTypeFor(attr: Attribute<*, *>): String =
-        if (isTextArea(attr)) {
+        if (isTextArea(attr) || crud.isJson(attr)) {
             "textarea"
         } else {
             when (attr.javaType) {
