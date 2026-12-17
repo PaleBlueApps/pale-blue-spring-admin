@@ -5,9 +5,16 @@ import jakarta.persistence.Lob
 import jakarta.persistence.Query
 import jakarta.persistence.TypedQuery
 import jakarta.persistence.metamodel.Attribute
+import jakarta.persistence.metamodel.SingularAttribute
+import org.hibernate.Hibernate
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.engine.spi.SharedSessionContractImplementor
+import org.hibernate.type.SqlTypes
+import org.hibernate.type.descriptor.java.JavaType
 import org.springframework.beans.BeanWrapperImpl
 import org.springframework.transaction.annotation.Transactional
 import java.lang.reflect.AnnotatedElement
+import java.lang.reflect.Field
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -17,6 +24,7 @@ import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
+import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
 @Transactional(readOnly = true)
@@ -254,15 +262,127 @@ class AdminCrudService(
         val existing =
             findById(entityKey, idValue)
                 ?: throw IllegalArgumentException("${desc.displayName} \"$idValue\" does not exist.")
-        val constructor =
-            desc.javaType.kotlin.primaryConstructor
-                ?: throw IllegalStateException("${desc.displayName} must declare a primary constructor to support editing.")
-
-        val args = buildConstructorArgs(desc, constructor, values, existing)
-
-        val updated = constructor.callBy(args)
-        return entityManager.merge(updated)
+        // Changed in place, so whatever the form doesn't hold (collections, read-only fields) stays as it is.
+        // Every value is read before any is set, so a lookup can't flush a half-changed record.
+        desc.detailAttributes
+            .filter { it.name in values && it.name != desc.idAttribute && isEditable(it) }
+            .map { it to readFormValue(desc, it, values[it.name]) }
+            .forEach { (attribute, value) ->
+                if ((attribute as? SingularAttribute<*, *>)?.isVersion == true) {
+                    // Hibernate ignores a version set by hand, so an outdated form is caught here
+                    require(value == readFieldValue(existing, attribute.name)) {
+                        "${desc.displayName} \"$idValue\" has changed since this form was opened. Reload it and try again."
+                    }
+                } else {
+                    writeFieldValue(existing, attribute, value)
+                }
+            }
+        return existing
     }
+
+    private fun readFormValue(
+        desc: AdminEntityDescriptor,
+        attribute: Attribute<*, *>,
+        rawValue: String?,
+    ): Any? {
+        // Java fields don't say whether they take null; the database does
+        val isNullable =
+            !attribute.javaType.isPrimitive &&
+                (
+                    !desc.javaType.isAnnotationPresent(Metadata::class.java) ||
+                        desc.javaType.kotlin.memberProperties
+                            .find { it.name == attribute.name }
+                            ?.returnType
+                            ?.isMarkedNullable != false
+                )
+        return if (isAssociation(attribute)) {
+            resolveAssociationValue(attribute, rawValue, isOptional = false, isNullable = isNullable)
+        } else {
+            convertFormValue(desc, attribute, rawValue, isNullable)
+        }
+    }
+
+    private fun convertFormValue(
+        desc: AdminEntityDescriptor,
+        attribute: Attribute<*, *>,
+        rawValue: String?,
+        isNullable: Boolean,
+    ): Any? {
+        if (!isJson(attribute) || rawValue.isNullOrBlank()) return convertSimpleValue(attribute, rawValue, isNullable)
+        val session = entityManager.unwrap(SharedSessionContractImplementor::class.java)
+        val value =
+            try {
+                session.factory.sessionFactoryOptions.jsonFormatMapper
+                    .fromString(rawValue, jsonType(session, desc, attribute), session)
+            } catch (_: Exception) {
+                throw IllegalArgumentException("${attribute.name} must be valid JSON of the same shape as before.")
+            }
+        if (value == null && !isNullable) throw IllegalArgumentException("${attribute.name} is required.")
+        // The mapper doesn't know Kotlin's types: a null in a Set<String> would only fail later, in the app.
+        // ponytail: checks the outermost list or map only, not nested ones
+        val items = (value as? Map<*, *>)?.values ?: value as? Collection<*>
+        val itemType =
+            desc.javaType.kotlin.memberProperties
+                .find { it.name == attribute.name }
+                ?.returnType
+                ?.arguments
+                ?.lastOrNull()
+                ?.type
+        require(items == null || itemType?.isMarkedNullable != false || items.none { it == null }) {
+            "${attribute.name} cannot contain null."
+        }
+        return value
+    }
+
+    /** [value] of a JSON column as the text to edit, written by the mapper Hibernate stores it with. */
+    fun formatJson(
+        desc: AdminEntityDescriptor,
+        attribute: Attribute<*, *>,
+        value: Any,
+    ): String {
+        val session = entityManager.unwrap(SharedSessionContractImplementor::class.java)
+        return session.factory.sessionFactoryOptions.jsonFormatMapper
+            .toString(value, jsonType(session, desc, attribute), session)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun jsonType(
+        session: SharedSessionContractImplementor,
+        desc: AdminEntityDescriptor,
+        attribute: Attribute<*, *>,
+    ): JavaType<Any> =
+        session.factory.mappingMetamodel
+            .getEntityDescriptor(desc.javaType)
+            .findAttributeMapping(attribute.name)
+            .javaType as JavaType<Any>
+
+    /** A `@JdbcTypeCode(SqlTypes.JSON)` column, edited as JSON text. One held in a String is already text. */
+    fun isJson(attr: Attribute<*, *>): Boolean =
+        attr.persistentAttributeType == Attribute.PersistentAttributeType.BASIC &&
+            attr.javaType != String::class.java &&
+            (attr.javaMember as? AnnotatedElement)?.getAnnotation(JdbcTypeCode::class.java)?.value == SqlTypes.JSON
+
+    private fun writeFieldValue(
+        target: Any,
+        attribute: Attribute<*, *>,
+        value: Any?,
+    ) {
+        val bean = BeanWrapperImpl(target)
+        if (bean.isWritableProperty(attribute.name)) {
+            bean.setPropertyValue(attribute.name, value)
+        } else {
+            // A `val` has no setter
+            val field =
+                attribute.javaMember as? Field
+                    ?: throw IllegalStateException("${attribute.name} cannot be changed because it has no setter.")
+            field.isAccessible = true
+            field.set(Hibernate.unproxy(target), value)
+        }
+    }
+
+    /** Whether the form can read [attr] back from text. Others (e.g. embedded values) are shown read-only. */
+    fun isEditable(attr: Attribute<*, *>): Boolean =
+        isAssociation(attr) || isJson(attr) || attr.javaType.isEnum || attr.javaType.kotlin in convertibleTypes
 
     /**
      * Creates ([id] null) or updates a record together with its inline rows, all or nothing:
@@ -396,38 +516,28 @@ class AdminCrudService(
         desc: AdminEntityDescriptor,
         constructor: KFunction<Any>,
         values: Map<String, String>,
-        existing: Any? = null,
     ): Map<KParameter, Any?> {
-        val attributesByName = desc.detailAttributes.associateBy { it.name }
+        val attributesByName = desc.detailAttributes.filter(::isEditable).associateBy { it.name }
         val args = mutableMapOf<KParameter, Any?>()
 
         constructor.parameters.forEach { parameter ->
             val name = parameter.name ?: return@forEach
             val attribute = attributesByName[name]
-            val currentValue = existing?.let { readFieldValue(it, name) }
-            val usesConstructorDefault =
-                existing == null && name != desc.idAttribute && shouldUseConstructorDefault(parameter, values[name])
+            val usesConstructorDefault = name != desc.idAttribute && shouldUseConstructorDefault(parameter, values[name])
 
             when {
-                existing != null && name == desc.idAttribute -> {
-                    args[parameter] = currentValue
-                }
-
-                existing == null && name == desc.idAttribute && desc.idGenerated -> {
+                name == desc.idAttribute && desc.idGenerated -> {
                     Unit
                 }
 
                 attribute == null -> {
-                    when {
-                        existing != null -> {
-                            args[parameter] = currentValue
-                        }
-
-                        !parameter.isOptional && !parameter.type.isMarkedNullable -> {
+                    if (!parameter.isOptional) {
+                        if (!parameter.type.isMarkedNullable) {
                             throw IllegalStateException(
-                                "${desc.displayName} cannot be created because $name is not exposed in the admin form.",
+                                "${desc.displayName} cannot be created because $name cannot be set in the admin form.",
                             )
                         }
+                        args[parameter] = null
                     }
                 }
 
@@ -443,14 +553,14 @@ class AdminCrudService(
                             parameter.isOptional,
                             parameter.type.isMarkedNullable,
                         )
-                    if (existing != null || resolved != null || !parameter.isOptional) {
+                    if (resolved != null || !parameter.isOptional) {
                         args[parameter] = resolved
                     }
                 }
 
                 else -> {
-                    val converted = convertSimpleValue(attribute, values[name], parameter.type.isMarkedNullable)
-                    if (existing != null || converted != null || !parameter.isOptional) {
+                    val converted = convertFormValue(desc, attribute, values[name], parameter.type.isMarkedNullable)
+                    if (converted != null || !parameter.isOptional) {
                         args[parameter] = converted
                     }
                 }
@@ -1098,6 +1208,24 @@ private const val LIKE_ESCAPE = "escape '\\'"
 private const val MAX_LABEL_CANDIDATES = 500
 
 private fun likeEscape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+// What convertSimpleValue reads, besides enums
+private val convertibleTypes: Set<KClass<*>> =
+    setOf(
+        String::class,
+        Int::class,
+        Long::class,
+        Short::class,
+        Byte::class,
+        Double::class,
+        Float::class,
+        Boolean::class,
+        BigDecimal::class,
+        LocalDate::class,
+        LocalDateTime::class,
+        OffsetDateTime::class,
+        UUID::class,
+    )
 
 private val temporalSortTypes: Set<Class<*>> =
     setOf(
