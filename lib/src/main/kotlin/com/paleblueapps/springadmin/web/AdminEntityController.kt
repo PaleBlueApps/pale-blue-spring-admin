@@ -718,6 +718,8 @@ class AdminEntityController(
             )
 
     private fun isRequired(attr: Attribute<*, *>): Boolean {
+        // Not null doesn't mean not blank: an empty text is a value, and is saved as one unless it's @NotBlank
+        if (attr.javaType == String::class.java) return crud.isNotBlank(attr)
         val annotated = attr.javaMember as? java.lang.reflect.AnnotatedElement ?: return false
         val column = annotated.getAnnotation(Column::class.java)
         val joinColumn = annotated.getAnnotation(JoinColumn::class.java)
