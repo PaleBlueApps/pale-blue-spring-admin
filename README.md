@@ -210,11 +210,16 @@ spring:
           enabled: true
           max-failures: 5 # failed logins in a row from one IP address...
           lockout: 15m # ...lock it out for this long after its last failure
+        session: # optional, these are the defaults
+          in-memory: true # false: use your app's sessions and their timeout
+          timeout: 30m # log out after this long without using the admin
 ```
 
 - Logins are rate limited: after `max-failures` failed attempts, that IP address can't log in, even with the right password, until `lockout` has passed. The counts are kept in memory, so each instance of your app counts on its own.
 - Behind a proxy or load balancer, set `server.forward-headers-strategy=native` (or `framework`) so the admin sees each client's own IP address. Otherwise every client shares the proxy's address, and one client's failed attempts lock everyone out.
-
+- The admin's login is kept in the server's memory and ends after `session.timeout` without using the admin, whatever your app's own session timeout is. Your app's logins aren't affected. (If your app keeps its sessions in the server's memory too, they share one session, so an app timeout shorter than this ends both.)
+- If your app stores its sessions with Spring Session (in a database, Redis...), the admin's login stays out of them and has its own cookie. Admins log in again after a restart. If you run several instances without sticky sessions, set `session.in-memory` to `false`, or admins are logged out whenever another instance answers.
+- The admin's login also stays with your app's sessions, with a warning at startup, if you set `server.servlet.session.cookie.name` (both logins would share that one cookie) or a `server.servlet.session.cookie.path` that doesn't cover the admin. If you name Spring Session's cookie with your own `CookieSerializer`, don't call it `JSESSIONID`, for the same reason.
 - Only the admin's pages are covered. The rest of your app keeps its own security, including Spring Boot's default if you rely on it.
 - The admin's forms are protected against cross-site requests (CSRF). Keep CSRF on if you secure the admin yourself: the admin's forms already send the token.
 - Without Spring Security, the app won't start unless you set `spring.data.admin.security.enabled=false`. Only do that if something else protects the admin's pages.

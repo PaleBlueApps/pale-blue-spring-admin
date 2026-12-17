@@ -43,7 +43,8 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 @Controller
-@RequestMapping(path = ["\${spring.data.admin.base-path:/admin}"])
+// Without a trailing slash, as in AdminProperties
+@RequestMapping(path = ["#{'\${spring.data.admin.base-path:/admin}'.replaceAll('/+$', '')}"])
 class AdminEntityController(
     private val crud: AdminCrudService,
     private val registry: AdminEntityRegistry,
