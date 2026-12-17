@@ -33,6 +33,7 @@ dependencies {
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-validation")
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.springframework.session:spring-session-core")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")

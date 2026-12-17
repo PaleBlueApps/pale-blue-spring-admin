@@ -259,6 +259,21 @@ class AdminEditFlowTest(
     }
 
     @Test
+    fun `a not-null text can be left blank, other not-null fields cannot`() {
+        mockMvc.get("/admin/product/1").andExpect {
+            content { string(Matchers.matchesPattern("(?s).*<input[^>]*name=\"price\"[^>]*required.*")) }
+            content { string(Matchers.not(Matchers.matchesPattern("(?s).*<input[^>]*name=\"name\"[^>]*required.*"))) }
+        }
+        mockMvc.post("/admin/product/1") { param("name", "") }.andExpect {
+            status { is3xxRedirection() }
+            flash { attribute("error", Matchers.nullValue()) }
+        }
+        mockMvc.get("/admin/product/1").andExpect {
+            content { string(Matchers.matchesPattern("(?s).*<input[^>]*name=\"name\"[^>]*value=\"\".*")) }
+        }
+    }
+
+    @Test
     fun `create rejects missing required relation and shows error`() {
         mockMvc
             .post("/admin/product") {

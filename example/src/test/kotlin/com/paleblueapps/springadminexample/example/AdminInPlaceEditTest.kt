@@ -9,6 +9,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.OneToMany
 import jakarta.persistence.Version
+import jakarta.validation.constraints.NotBlank
 import org.hamcrest.Matchers
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
@@ -30,6 +31,7 @@ import kotlin.test.assertEquals
 // An entity the admin can't rebuild from its form: JSON columns, a type it can't read, and an id and children outside the constructor
 @Entity
 class Shop(
+    @field:NotBlank
     @Column(nullable = false)
     var name: String,
     val code: String,
@@ -40,6 +42,8 @@ class Shop(
     @JdbcTypeCode(SqlTypes.JSON)
     var muted: Set<String>? = null,
     var capital: BigInteger = BigInteger.TEN,
+    @get:NotBlank
+    var city: String = "",
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -74,8 +78,8 @@ class AdminInPlaceEditTest(
         jdbc.update("delete from shift")
         jdbc.update("delete from shop")
         jdbc.update(
-            "insert into shop (id, name, code, seats, templates, muted, capital, version, note) " +
-                "values (1, 'Old', 'A', 4, '{\"hi\":\"Hello\"}', '[\"a\"]', 500, 3, 'n')",
+            "insert into shop (id, name, code, seats, templates, muted, capital, version, note, city) " +
+                "values (1, 'Old', 'A', 4, '{\"hi\":\"Hello\"}', '[\"a\"]', 500, 3, 'n', 'Athens')",
         )
         jdbc.update("insert into shift (id, shop_id) values (1, 1)")
     }
@@ -113,6 +117,7 @@ class AdminInPlaceEditTest(
             .post("/admin/shop") {
                 param("name", "Second")
                 param("code", "C")
+                param("city", "Patras")
                 param("templates", "")
             }.andExpect { flash { attributeExists("message") } }
 
@@ -142,6 +147,30 @@ class AdminInPlaceEditTest(
         }
         assertEquals("{\"hi\":\"Hello\"}", stored("templates"))
         assertEquals("Old", stored("name"))
+    }
+
+    @Test
+    fun `a NotBlank text is required, on the field or its getter`() {
+        mockMvc.get("/admin/shop/1").andExpect {
+            for (name in listOf("name", "city")) {
+                content { string(Matchers.matchesRegex("(?s).*<input[^>]*name=\"$name\"[^>]*required.*")) }
+            }
+            content { string(Matchers.not(Matchers.matchesRegex("(?s).*<input[^>]*name=\"code\"[^>]*required.*"))) }
+        }
+        for (blank in listOf("", "  ")) {
+            save("name" to blank).andExpect { flash { attribute("error", "name is required.") } }
+            save("city" to blank).andExpect { flash { attribute("error", "city is required.") } }
+            // Not even when the constructor has a default for it
+            mockMvc
+                .post("/admin/shop") {
+                    param("name", "Second")
+                    param("code", "C")
+                    param("city", blank)
+                }.andExpect { flash { attribute("error", "city is required.") } }
+        }
+        assertEquals("Old", stored("name"))
+        assertEquals("Athens", stored("city"))
+        save("code" to "").andExpect { flash { attributeExists("message") } }
     }
 
     private fun stored(column: String): String? = jdbc.queryForObject("select $column from shop where id = 1", String::class.java)

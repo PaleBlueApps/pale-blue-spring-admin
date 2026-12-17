@@ -11,6 +11,7 @@ import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.engine.spi.SharedSessionContractImplementor
 import org.hibernate.type.SqlTypes
 import org.hibernate.type.descriptor.java.JavaType
+import org.springframework.beans.BeanUtils
 import org.springframework.beans.BeanWrapperImpl
 import org.springframework.transaction.annotation.Transactional
 import java.lang.reflect.AnnotatedElement
@@ -308,6 +309,7 @@ class AdminCrudService(
         rawValue: String?,
         isNullable: Boolean,
     ): Any? {
+        require(!rawValue.isNullOrBlank() || !isNotBlank(attribute)) { "${attribute.name} is required." }
         if (!isJson(attribute) || rawValue.isNullOrBlank()) return convertSimpleValue(attribute, rawValue, isNullable)
         val session = entityManager.unwrap(SharedSessionContractImplementor::class.java)
         val value =
@@ -361,6 +363,13 @@ class AdminCrudService(
         attr.persistentAttributeType == Attribute.PersistentAttributeType.BASIC &&
             attr.javaType != String::class.java &&
             (attr.javaMember as? AnnotatedElement)?.getAnnotation(JdbcTypeCode::class.java)?.value == SqlTypes.JSON
+
+    /** Whether the field or its getter is `@NotBlank`. Matched by name, as the app may not have Bean Validation. */
+    fun isNotBlank(attr: Attribute<*, *>): Boolean =
+        listOfNotNull(
+            attr.javaMember as? AnnotatedElement,
+            BeanUtils.getPropertyDescriptor(attr.declaringType.javaType, attr.name)?.readMethod,
+        ).any { member -> member.annotations.any { it.annotationClass.java.name == "jakarta.validation.constraints.NotBlank" } }
 
     private fun writeFieldValue(
         target: Any,
@@ -523,7 +532,10 @@ class AdminCrudService(
         constructor.parameters.forEach { parameter ->
             val name = parameter.name ?: return@forEach
             val attribute = attributesByName[name]
-            val usesConstructorDefault = name != desc.idAttribute && shouldUseConstructorDefault(parameter, values[name])
+            val usesConstructorDefault =
+                name != desc.idAttribute &&
+                    shouldUseConstructorDefault(parameter, values[name]) &&
+                    (attribute == null || !isNotBlank(attribute))
 
             when {
                 name == desc.idAttribute && desc.idGenerated -> {
