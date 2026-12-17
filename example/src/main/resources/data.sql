@@ -43,6 +43,7 @@ CREATE TABLE products (
     price NUMERIC(10, 2) NOT NULL,
     stock_quantity INTEGER NOT NULL,
     active BOOLEAN NOT NULL DEFAULT 1,
+    specs TEXT NOT NULL DEFAULT '{}',
     category_id INTEGER NOT NULL,
     FOREIGN KEY(category_id) REFERENCES categories(id)
 );
@@ -202,6 +203,10 @@ INSERT INTO products (id, sku, name, description, price, stock_quantity, active,
     (68, 'GFT-001', 'Gift Card 25', 'Digital gift card worth 25.', 25.00, 116, 1, 7),
     (69, 'GFT-002', 'Gift Card 50', 'Digital gift card worth 50.', 50.00, 153, 1, 7),
     (70, 'GFT-003', 'Gift Card 100', 'Digital gift card worth 100.', 100.00, 190, 1, 7);
+
+-- A JSON column, edited as JSON text in the admin
+UPDATE products SET specs = '{"battery":"30h","connection":"Bluetooth 5.3","colour":"Black"}' WHERE id = 1;
+UPDATE products SET specs = '{"ram":"16GB","storage":"512GB SSD","screen":"14 inch"}' WHERE id = 5;
 
 INSERT INTO orders (id, order_number, customer_id, status, shipping_address_id, created_at) VALUES
     (1, 'ORD-2026-1001', 1, 'DELIVERED', 1, '2026-01-25 19:50:13.947'),

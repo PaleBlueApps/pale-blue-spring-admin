@@ -9,6 +9,8 @@ import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import java.math.BigDecimal
 
 @Entity
@@ -29,6 +31,10 @@ class Product(
     var stockQuantity: Int,
     @Column(nullable = false)
     var active: Boolean = true,
+    // Edited as JSON text in the admin
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false)
+    var specs: Map<String, String> = emptyMap(),
     @ManyToOne
     @JoinColumn(name = "category_id", nullable = false, foreignKey = ForeignKey(name = "fk_products_category"))
     var category: Category,
