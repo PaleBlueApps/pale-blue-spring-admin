@@ -14,6 +14,8 @@ data class AdminProperties(
     init {
         require(basePath.isNotBlank()) { "basePath must not be blank" }
         require(basePath.startsWith("/")) { "basePath must start with /" }
+        // The admin's links add their own slash, and Spring Security refuses a double one
+        require(!basePath.endsWith("/")) { "basePath must be a path such as /admin, without a / at the end" }
     }
 
     data class Ui(
@@ -37,10 +39,23 @@ data class AdminProperties(
         val password: String? = null,
         val role: String = "ADMIN",
         val loginLimit: LoginLimit = LoginLimit(),
+        val session: Session = Session(),
     ) {
         // Kept out of logs
         override fun toString() =
-            "Security(enabled=$enabled, username=$username, password=${password?.let { "******" }}, role=$role, loginLimit=$loginLimit)"
+            "Security(enabled=$enabled, username=$username, password=${password?.let { "******" }}, role=$role, " +
+                "loginLimit=$loginLimit, session=$session)"
+
+        data class Session(
+            // false: the admin's login is stored with the app's sessions (in its database, Redis...) and lasts as long
+            val inMemory: Boolean = true,
+            // The admin's login ends after this long without using the admin
+            val timeout: Duration = Duration.ofMinutes(30),
+        ) {
+            init {
+                require(timeout.toSeconds() in 1..Int.MAX_VALUE) { "session.timeout must be at least a second" }
+            }
+        }
 
         // Locks a client (by IP) out of the login after too many failed attempts
         data class LoginLimit(
