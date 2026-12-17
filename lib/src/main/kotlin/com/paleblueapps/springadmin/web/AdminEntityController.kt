@@ -456,7 +456,7 @@ class AdminEntityController(
                         "inputType" to inputTypeFor(attr),
                         "value" to formatValue(attr, value),
                         "required" to isFieldRequired(attr, desc, createMode),
-                        "readonly" to (!createMode && attr.name == desc.idAttribute),
+                        "readonly" to ((!createMode && attr.name == desc.idAttribute) || !crud.isEditable(attr)),
                         "relation" to (relationDesc != null),
                         "relationValue" to relationValue(relationDesc, value),
                         "relationLabel" to value?.takeIf { relationDesc != null }?.toString(),
