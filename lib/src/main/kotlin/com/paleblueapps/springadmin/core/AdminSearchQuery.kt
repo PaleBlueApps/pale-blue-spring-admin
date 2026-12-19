@@ -81,7 +81,7 @@ data class AdminSearchQuery(
          * The `[start, end)` a date filter value covers, as [type]: `2026` the whole year, `2026-02`
          * the month, `2026-02-03` the day, `2026-02-03T10:00` the minute. A full timestamp
          * (`2026-02-03T10:00:00.5`, `2026-02-03T10:00:00Z`) is that millisecond. Null if it isn't one,
-         * or names a local time [zone]'s clocks skip.
+         * or names a time of day [zone]'s clocks skip.
          */
         fun dateRange(
             raw: String,
@@ -161,8 +161,10 @@ data class AdminSearchQuery(
                 }
 
                 OffsetDateTime::class.java, Instant::class.java -> {
-                    // A time the clocks skip (2026-03-29T01:30 in London) never happened; atZone would move it an hour on
-                    if (zone.rules.getValidOffsets(start).isEmpty()) return null
+                    // A time the clocks skip (2026-03-29T01:30 in London) never happened; atZone would move it an hour on.
+                    // A day, month or year still exists when its own midnight is skipped (2026-09-06 in Santiago):
+                    // there atZone moves the start on to when the day really begins, which is what the range wants.
+                    if (text.length > 10 && zone.rules.getValidOffsets(start).isEmpty()) return null
                     val s = start.atZone(zone).toOffsetDateTime()
                     val e = end.atZone(zone).toOffsetDateTime()
                     if (type == Instant::class.java) s.toInstant() to e.toInstant() else s to e

@@ -145,6 +145,20 @@ class AdminSearchQueryTest {
     }
 
     @Test
+    fun `a day whose own midnight the clocks skip is still that day`() {
+        // Santiago jumps from 2026-09-05T23:59:59-04:00 to 2026-09-06T01:00-03:00, so the 6th starts at 01:00
+        val santiago = java.time.ZoneId.of("America/Santiago")
+        val (start, end) = AdminSearchQuery.dateRange("2026-09-06", java.time.Instant::class.java, santiago)!!
+        assertEquals(java.time.Instant.parse("2026-09-06T04:00:00Z"), start)
+        assertEquals(java.time.Instant.parse("2026-09-07T03:00:00Z"), end)
+        // And the day before it ends there, rather than an hour late
+        val (_, dayBeforeEnd) = AdminSearchQuery.dateRange("2026-09-05", java.time.Instant::class.java, santiago)!!
+        assertEquals(start, dayBeforeEnd)
+        // A time of day the clocks skip is still not a date
+        assertEquals(null, AdminSearchQuery.dateRange("2026-09-06T00:30", java.time.Instant::class.java, santiago))
+    }
+
+    @Test
     fun `compares against a range or a point`() {
         assertTrue(AdminSearchQuery.compare(5, "<=", 5, 5, point = true))
         assertFalse(AdminSearchQuery.compare(5, "<=", 3, 5, point = false))
