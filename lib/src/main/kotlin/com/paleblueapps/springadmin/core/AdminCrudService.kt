@@ -113,7 +113,14 @@ class AdminCrudService(
         idValue: String,
     ): Any? {
         val desc = findDescriptorOrThrow(entityKey)
-        val id = convertId(idValue, desc.idType)
+        // Text no id of this type could be ("abc", or a number too big for an int) names no record,
+        // just like one that isn't there. An id type the admin can't read at all still fails loudly.
+        val id =
+            try {
+                convertId(idValue, desc.idType)
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
         return entityManager.find(desc.javaType, id)
     }
 

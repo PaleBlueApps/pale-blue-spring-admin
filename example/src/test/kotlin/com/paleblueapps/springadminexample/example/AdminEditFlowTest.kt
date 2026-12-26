@@ -289,6 +289,30 @@ class AdminEditFlowTest(
     }
 
     @Test
+    fun `an id no record could have is not found, like one that is simply missing`() {
+        // Customer ids are whole numbers: "abc" and a number past an int belong to no record
+        for (id in listOf("abc", "99999999999999")) {
+            for (url in listOf("/admin/customer/$id", "/admin/customer/$id/delete", "/admin/customer/$id/rel/orders")) {
+                mockMvc.get(url).andExpect { status { isNotFound() } }
+            }
+        }
+    }
+
+    @Test
+    fun `saving an id no record could have says so`() {
+        mockMvc
+            .post("/admin/customer/abc") {
+                param("firstName", "Olivia")
+                param("lastName", "Bennett")
+                param("email", "olivia.bennett@example.com")
+                param("loyaltyPoints", "0")
+            }.andExpect {
+                status { is3xxRedirection() }
+                flash { attribute("error", "Customer \"abc\" does not exist.") }
+            }
+    }
+
+    @Test
     fun `save rejects invalid values and shows error`() {
         mockMvc
             .post("/admin/customer/1") {
