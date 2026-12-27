@@ -5,7 +5,7 @@ ktlint = "15.0.0"
 # The ktlint engine the plugin runs; its default lags behind new Kotlin releases
 ktlintEngine = "1.8.0"
 mavenPublish = "0.37.0"
-springBoot = "4.2.0"
+springBoot = "4.2.1"
 springDependencyManagement = "1.1.7"
 
 [libraries]
