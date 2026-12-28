@@ -52,6 +52,31 @@ class AdminCrudServiceTest {
     }
 
     @Test
+    fun `creating with a taken number id is refused even with spaces around it`() {
+        val entityManager = mock(EntityManager::class.java)
+        val registry = mock(AdminEntityRegistry::class.java)
+        val descriptor =
+            AdminEntityDescriptor(
+                entityName = "numberThing",
+                displayName = "Number Thing",
+                jpaName = "NumberThing",
+                javaType = NumberThing::class.java,
+                idAttribute = "id",
+                idType = Int::class.java,
+                idGenerated = false,
+                attributes = emptyList(),
+                detailAttributes = emptyList(),
+            )
+        `when`(registry.get("numberThing")).thenReturn(descriptor)
+        `when`(entityManager.find(NumberThing::class.java, 7)).thenReturn(NumberThing(7))
+        val service = AdminCrudService(entityManager, registry)
+
+        val error = assertFailsWith<IllegalArgumentException> { service.create("numberThing", mapOf("id" to " 7 ")) }
+        assertEquals("Number Thing \" 7 \" already exists.", error.message)
+        verify(entityManager, never()).merge(any<NumberThing>())
+    }
+
+    @Test
     fun `sorts temporal fields in memory so mixed storage values stay chronological`() {
         val entityManager = mock(EntityManager::class.java)
         val registry = mock(AdminEntityRegistry::class.java)
@@ -113,6 +138,10 @@ class AdminCrudServiceTest {
     private data class TemporalThing(
         val id: Int,
         val createdAt: LocalDateTime,
+    )
+
+    private data class NumberThing(
+        val id: Int,
     )
 
     private data class UuidThing(
