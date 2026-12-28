@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.mock.web.MockHttpSession
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.jdbc.Sql
@@ -286,6 +287,40 @@ class AdminEditFlowTest(
                 redirectedUrl("/admin/product/new")
                 flash { attribute("error", "category is required.") }
             }
+    }
+
+    @Test
+    fun `malformed and missing ids return not found`() {
+        for (id in listOf("abc", "99999999999999", "99999")) {
+            for (url in listOf("/admin/customer/$id", "/admin/customer/$id/delete", "/admin/customer/$id/rel/orders")) {
+                mockMvc.get(url).andExpect { status { isNotFound() } }
+            }
+        }
+    }
+
+    @Test
+    fun `saving a missing record shows an error on the entity list`() {
+        for (id in listOf("abc", "99999")) {
+            val result =
+                mockMvc
+                    .post("/admin/customer/$id") {
+                        param("firstName", "Olivia")
+                        param("lastName", "Bennett")
+                        param("email", "olivia.bennett@example.com")
+                        param("loyaltyPoints", "0")
+                    }.andExpect {
+                        status { is3xxRedirection() }
+                        redirectedUrl("/admin/customer")
+                    }.andReturn()
+
+            mockMvc
+                .get("/admin/customer") {
+                    session = result.request.getSession(false) as MockHttpSession
+                }.andExpect {
+                    status { isOk() }
+                    content { string(Matchers.containsString("Customer &quot;$id&quot; does not exist.")) }
+                }
+        }
     }
 
     @Test

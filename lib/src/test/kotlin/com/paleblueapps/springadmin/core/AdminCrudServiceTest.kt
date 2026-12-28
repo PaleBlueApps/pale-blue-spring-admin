@@ -12,9 +12,45 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import java.time.LocalDateTime
+import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class AdminCrudServiceTest {
+    @Test
+    fun `UUID record IDs reject aliases during lookup and creation`() {
+        val entityManager = mock(EntityManager::class.java)
+        val registry = mock(AdminEntityRegistry::class.java)
+        val descriptor =
+            AdminEntityDescriptor(
+                entityName = "uuidThing",
+                displayName = "UUID Thing",
+                jpaName = "UuidThing",
+                javaType = UuidThing::class.java,
+                idAttribute = "id",
+                idType = UUID::class.java,
+                idGenerated = false,
+                attributes = emptyList(),
+                detailAttributes = emptyList(),
+            )
+        val thing = UuidThing(UUID.fromString("0000000a-0000-0000-0000-000000000001"))
+        `when`(registry.get("uuidThing")).thenReturn(descriptor)
+        `when`(entityManager.find(UuidThing::class.java, thing.id)).thenReturn(thing)
+        val service = AdminCrudService(entityManager, registry)
+
+        assertEquals(thing, service.findById("uuidThing", thing.id.toString().uppercase()))
+        assertNull(service.findById("uuidThing", "a-0-0-0-1"))
+        assertNull(service.findById("uuidThing", "10000000a-0-0-0-1"))
+        assertNull(service.findById("uuidThing", "not-a-uuid"))
+
+        val aliasError = assertFailsWith<IllegalArgumentException> { service.create("uuidThing", mapOf("id" to "a-0-0-0-1")) }
+        assertEquals("Invalid UUID: a-0-0-0-1", aliasError.message)
+        val duplicateError = assertFailsWith<IllegalArgumentException> { service.create("uuidThing", mapOf("id" to " ${thing.id} ")) }
+        assertEquals("UUID Thing \" ${thing.id} \" already exists.", duplicateError.message)
+        verify(entityManager, never()).merge(any<UuidThing>())
+    }
+
     @Test
     fun `sorts temporal fields in memory so mixed storage values stay chronological`() {
         val entityManager = mock(EntityManager::class.java)
@@ -77,5 +113,9 @@ class AdminCrudServiceTest {
     private data class TemporalThing(
         val id: Int,
         val createdAt: LocalDateTime,
+    )
+
+    private data class UuidThing(
+        val id: UUID,
     )
 }

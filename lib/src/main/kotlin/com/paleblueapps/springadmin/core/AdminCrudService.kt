@@ -113,7 +113,14 @@ class AdminCrudService(
         idValue: String,
     ): Any? {
         val desc = findDescriptorOrThrow(entityKey)
-        val id = convertId(idValue, desc.idType)
+        // Text no id of this type could be ("abc", or a number too big for an int) names no record,
+        // just like one that isn't there. An id type the admin can't read at all still fails loudly.
+        val id =
+            try {
+                convertId(idValue, desc.idType)
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
         return entityManager.find(desc.javaType, id)
     }
 
@@ -242,7 +249,8 @@ class AdminCrudService(
         // merge() would quietly overwrite a record that already has a typed-in id (or, from an inline, move it here)
         if (!desc.idGenerated) {
             values[desc.idAttribute]?.takeIf { it.isNotBlank() }?.let { id ->
-                if (runCatching { findById(entityKey, id) }.getOrNull() != null) {
+                val lookupId = if (desc.idType == UUID::class.java) parseUuidId(id.trim()).toString() else id
+                if (runCatching { findById(entityKey, lookupId) }.getOrNull() != null) {
                     throw IllegalArgumentException("${desc.displayName} \"$id\" already exists.")
                 }
             }
@@ -262,7 +270,7 @@ class AdminCrudService(
         val desc = findDescriptorOrThrow(entityKey)
         val existing =
             findById(entityKey, idValue)
-                ?: throw IllegalArgumentException("${desc.displayName} \"$idValue\" does not exist.")
+                ?: throw AdminRecordNotFoundException(desc, idValue)
         // Changed in place, so whatever the form doesn't hold (collections, read-only fields) stays as it is.
         // Every value is read before any is set, so a lookup can't flush a half-changed record.
         desc.detailAttributes
@@ -1207,11 +1215,23 @@ class AdminCrudService(
         when (idType) {
             java.lang.Long::class.java, Long::class.java -> value.toLong()
             java.lang.Integer::class.java, Int::class.java -> value.toInt()
-            java.util.UUID::class.java, UUID::class.java -> UUID.fromString(value)
+            UUID::class.java -> parseUuidId(value)
             java.lang.String::class.java, String::class.java -> value
             else -> throw UnsupportedOperationException("Unsupported ID type: ${idType.name}")
         }
+
+    private fun parseUuidId(value: String): UUID {
+        val id = UUID.fromString(value)
+        // UUID.fromString also accepts some noncanonical strings as aliases.
+        require(id.toString().equals(value, ignoreCase = true)) { "Invalid UUID: $value" }
+        return id
+    }
 }
+
+internal class AdminRecordNotFoundException(
+    val descriptor: AdminEntityDescriptor,
+    val idValue: String,
+) : IllegalArgumentException("${descriptor.displayName} \"$idValue\" does not exist.")
 
 // LIKE treats % and _ as wildcards; escape them so city=% looks for a literal %
 private const val LIKE_ESCAPE = "escape '\\'"
