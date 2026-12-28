@@ -78,7 +78,7 @@ mavenPublishing {
     coordinates(
         groupId = "com.paleblueapps",
         artifactId = "springadmin",
-        version = "2.2.1",
+        version = "2.2.2",
     )
 
     pom {
