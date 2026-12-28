@@ -7,6 +7,7 @@ import com.paleblueapps.springadmin.core.AdminEntityDescriptor
 import com.paleblueapps.springadmin.core.AdminEntityRegistry
 import com.paleblueapps.springadmin.core.AdminInlineRow
 import com.paleblueapps.springadmin.core.AdminListScope
+import com.paleblueapps.springadmin.core.AdminRecordNotFoundException
 import com.paleblueapps.springadmin.core.AdminSearchQuery
 import com.paleblueapps.springadmin.core.DataPage
 import com.paleblueapps.springadmin.core.PaginationInfo
@@ -23,7 +24,6 @@ import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
 import org.springframework.util.MultiValueMap
 import org.springframework.web.bind.annotation.GetMapping
-import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
@@ -269,16 +269,16 @@ class AdminEntityController(
     @GetMapping("{entity}/delete")
     fun bulkDeleteConfirmation(
         @PathVariable entity: String,
-        @ModelAttribute("selectedIds") selectedIds: List<String>?,
         model: Model,
     ): String {
         val desc = getDescriptorOr404(entity)
         val ids =
-            selectedIds
-                ?.map(String::trim)
-                ?.filter(String::isNotEmpty)
-                ?.distinct()
+            (model.asMap()["selectedIds"] as? List<*>)
                 .orEmpty()
+                .filterIsInstance<String>()
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
         if (ids.isEmpty()) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "No items selected for deletion")
         }
@@ -384,6 +384,9 @@ class AdminEntityController(
             "redirect:${props.basePath}/${desc.entityName}/$id"
         } catch (ex: IllegalArgumentException) {
             redirectAttributes.addFlashAttribute("error", ex.message ?: "Could not save ${desc.displayName} \"$id\".")
+            if (ex is AdminRecordNotFoundException && ex.descriptor == desc && ex.idValue == id) {
+                return "redirect:${props.basePath}/${desc.entityName}"
+            }
             "redirect:${props.basePath}/${desc.entityName}/$id"
         } catch (ex: IllegalStateException) {
             // e.g. an inline row of an entity that can't be created (no primary constructor)

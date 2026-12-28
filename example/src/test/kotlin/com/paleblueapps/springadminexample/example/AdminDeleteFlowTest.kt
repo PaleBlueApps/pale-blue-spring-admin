@@ -86,6 +86,11 @@ class AdminDeleteFlowTest(
     }
 
     @Test
+    fun `bulk delete confirmation without a selection returns bad request`() {
+        mockMvc.get("/admin/customer/delete").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
     fun `a selected id with a line break in it stays one id`() {
         // "13\n14" encoded: one id that matches no customer, not customers 13 and 14
         mockMvc.post("/admin/customer/delete") { param("selection", "13%0A14") }
