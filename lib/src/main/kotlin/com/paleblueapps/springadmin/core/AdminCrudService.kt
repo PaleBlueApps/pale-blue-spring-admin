@@ -249,7 +249,13 @@ class AdminCrudService(
         // merge() would quietly overwrite a record that already has a typed-in id (or, from an inline, move it here)
         if (!desc.idGenerated) {
             values[desc.idAttribute]?.takeIf { it.isNotBlank() }?.let { id ->
-                val lookupId = if (desc.idType == UUID::class.java) parseUuidId(id.trim()).toString() else id
+                // Read as convertSimpleValue will save it: trimmed, except text
+                val lookupId =
+                    when (desc.idType) {
+                        UUID::class.java -> parseUuidId(id.trim()).toString()
+                        String::class.java -> id
+                        else -> id.trim()
+                    }
                 if (runCatching { findById(entityKey, lookupId) }.getOrNull() != null) {
                     throw IllegalArgumentException("${desc.displayName} \"$id\" already exists.")
                 }
