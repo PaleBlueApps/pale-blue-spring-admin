@@ -159,6 +159,17 @@ class AdminSearchQueryTest {
     }
 
     @Test
+    fun `date boundaries use the first valid time when a clock jump straddles midnight`() {
+        // Toronto jumped from 23:30 to 00:30, so adding the one-hour gap to midnight would lose 30 minutes.
+        val toronto = java.time.ZoneId.of("America/Toronto")
+        val type = java.time.OffsetDateTime::class.java
+        val (start, end) = AdminSearchQuery.dateRange("1919-03-31", type, toronto)!!
+        assertEquals(java.time.OffsetDateTime.parse("1919-03-31T00:30-04:00"), start)
+        assertEquals(java.time.OffsetDateTime.parse("1919-04-01T00:00-04:00"), end)
+        assertEquals(start, AdminSearchQuery.dateRange("1919-03-30", type, toronto)?.second)
+    }
+
+    @Test
     fun `compares against a range or a point`() {
         assertTrue(AdminSearchQuery.compare(5, "<=", 5, 5, point = true))
         assertFalse(AdminSearchQuery.compare(5, "<=", 3, 5, point = false))

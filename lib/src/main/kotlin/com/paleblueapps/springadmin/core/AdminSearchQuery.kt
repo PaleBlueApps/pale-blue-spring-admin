@@ -161,13 +161,20 @@ data class AdminSearchQuery(
                 }
 
                 OffsetDateTime::class.java, Instant::class.java -> {
-                    // A time the clocks skip (2026-03-29T01:30 in London) never happened; atZone would move it an hour on.
-                    // A day, month or year still exists when its own midnight is skipped (2026-09-06 in Santiago):
-                    // there atZone moves the start on to when the day really begins, which is what the range wants.
-                    if (text.length > 10 && zone.rules.getValidOffsets(start).isEmpty()) return null
-                    val s = start.atZone(zone).toOffsetDateTime()
-                    val e = end.atZone(zone).toOffsetDateTime()
-                    if (type == Instant::class.java) s.toInstant() to e.toInstant() else s to e
+                    val (zonedStart, zonedEnd) =
+                        if (text.length <= 10) {
+                            // Use the first valid time even when the gap containing midnight began the previous day.
+                            start.toLocalDate().atStartOfDay(zone) to end.toLocalDate().atStartOfDay(zone)
+                        } else {
+                            // A skipped local time never happened. atZone would silently move it forward.
+                            if (zone.rules.getValidOffsets(start).isEmpty()) return null
+                            start.atZone(zone) to end.atZone(zone)
+                        }
+                    if (type == Instant::class.java) {
+                        zonedStart.toInstant() to zonedEnd.toInstant()
+                    } else {
+                        zonedStart.toOffsetDateTime() to zonedEnd.toOffsetDateTime()
+                    }
                 }
 
                 else -> {
