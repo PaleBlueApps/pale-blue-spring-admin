@@ -24,12 +24,18 @@ class AdminEntityRegistry(
 
     /**
      * Resolve entity descriptor by its Java type. Useful for building links to associated entities.
-     * Tries to be resilient to proxy types by using assignability in both directions.
+     * Tries to be resilient to proxy types by using assignability in both directions. With entity
+     * inheritance several entities match, so the type itself wins, then the most specific of its
+     * parents; otherwise a parent class would resolve to a subclass of it, or the other way round,
+     * depending on the order JPA lists its entities.
      */
     fun getByJavaType(type: Class<*>): AdminEntityDescriptor? =
-        entitiesByKey.values.find {
-            it.javaType.isAssignableFrom(type) || type.isAssignableFrom(it.javaType)
-        }
+        entitiesByKey.values.find { it.javaType == type }
+            // A lazy-loading proxy is a subclass of its entity, so its entity is a parent of the proxy's class
+            ?: entitiesByKey.values
+                .filter { it.javaType.isAssignableFrom(type) }
+                .minByOrNull { candidate -> entitiesByKey.values.count { candidate.javaType.isAssignableFrom(it.javaType) } }
+            ?: entitiesByKey.values.find { type.isAssignableFrom(it.javaType) }
 
     /**
      * Entities that reference [target] through a singular association (MANY_TO_ONE / ONE_TO_ONE)
